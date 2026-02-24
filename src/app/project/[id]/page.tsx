@@ -375,6 +375,7 @@ function ProjectContent() {
 
   // Error message state
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
   const showError = useCallback((msg: string, error?: unknown) => {
     const detail = error instanceof Error ? error.message : '';
     setErrorMessage(detail ? `${msg} (${detail})` : msg);
@@ -1103,6 +1104,8 @@ function ProjectContent() {
   const handleArchiveObservation = async (obsId: string) => {
     setObservations(prev => prev.map(o => o.id === obsId ? { ...o, archived: true } : o));
     setDetailItem(null);
+    setToastMessage('Insight archived');
+    setTimeout(() => setToastMessage(null), 3000);
     if (db) {
       try { await updateObservation(obsId, { archived: true }); }
       catch (error) { console.error('Error archiving:', error); setObservations(prev => prev.map(o => o.id === obsId ? { ...o, archived: false } : o)); }
@@ -1353,6 +1356,14 @@ function ProjectContent() {
           <div className="mb-4 px-4 py-3 rounded-lg bg-red-50 border border-red-200 text-red-800 text-sm flex items-center justify-between">
             <span>{errorMessage}</span>
             <button onClick={() => setErrorMessage(null)} className="text-red-500 hover:text-red-700 ml-4 shrink-0">
+              <XIcon />
+            </button>
+          </div>
+        )}
+        {toastMessage && (
+          <div className="mb-4 px-4 py-3 rounded-lg bg-muted border text-sm flex items-center justify-between">
+            <span>{toastMessage}</span>
+            <button onClick={() => setToastMessage(null)} className="text-muted-foreground hover:text-foreground ml-4 shrink-0">
               <XIcon />
             </button>
           </div>
