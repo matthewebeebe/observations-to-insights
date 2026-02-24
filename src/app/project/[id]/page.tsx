@@ -111,14 +111,6 @@ function ExpandIcon() {
 }
 
 // Back arrow icon
-function BackIcon() {
-  return (
-    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="m15 18-6-6 6-6" />
-    </svg>
-  );
-}
-
 // Plus icon
 function PlusIcon() {
   return (
@@ -148,6 +140,17 @@ function SettingsIcon() {
   );
 }
 
+// Archive icon
+function ArchiveIcon() {
+  return (
+    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="2" y="3" width="20" height="5" rx="1" />
+      <path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" />
+      <path d="M10 12h4" />
+    </svg>
+  );
+}
+
 // Column header with colored left border
 const columnColors = {
   blue: { border: 'border-l-blue-400', text: 'text-blue-900' },
@@ -165,17 +168,20 @@ function ColumnHeader({ label, color }: { label: string; color: 'blue' | 'orange
 }
 
 // Content block with colored background, optional delete, and click-to-edit
-function ContentBlock({ content, color, onDelete, onSave, suffix }: {
+function ContentBlock({ content, color, onDelete, onSave, suffix, startEditing = false, placeholder }: {
   content: string;
   color: 'blue' | 'orange' | 'green' | 'purple';
   onDelete?: () => void;
   onSave?: (content: string) => void;
   suffix?: React.ReactNode;
+  startEditing?: boolean;
+  placeholder?: string;
 }) {
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(startEditing);
   const [value, setValue] = useState(content);
 
   useEffect(() => { setValue(content); }, [content]);
+  useEffect(() => { if (startEditing) setEditing(true); }, [startEditing]);
 
   const bgColors = {
     blue: 'bg-blue-50 border-blue-100',
@@ -190,10 +196,17 @@ function ContentBlock({ content, color, onDelete, onSave, suffix }: {
     purple: 'text-purple-400 hover:text-purple-600',
   };
 
+  const placeholderColors = {
+    blue: 'placeholder:text-blue-300',
+    orange: 'placeholder:text-orange-300',
+    green: 'placeholder:text-green-300',
+    purple: 'placeholder:text-purple-300',
+  };
+
   const commitEdit = () => {
     setEditing(false);
     const trimmed = value.trim();
-    if (trimmed && trimmed !== content && onSave) {
+    if (onSave && trimmed !== content) {
       onSave(trimmed);
     } else {
       setValue(content);
@@ -207,7 +220,8 @@ function ContentBlock({ content, color, onDelete, onSave, suffix }: {
     purple: 'shadow-[inset_0_0_8px_rgba(168,85,247,0.25)]',
   };
 
-  if (editing) {
+  // When content is empty and we have a placeholder, show the input-style view
+  if (editing || (!content && placeholder && onSave)) {
     return (
       <div className={`px-3 py-2 rounded-md border ${bgColors[color]} ${editGlow[color]} transition-shadow`}>
         <Textarea
@@ -218,8 +232,9 @@ function ContentBlock({ content, color, onDelete, onSave, suffix }: {
             if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); commitEdit(); }
             if (e.key === 'Escape') { setEditing(false); setValue(content); }
           }}
-          autoFocus
-          className={`text-sm ${columnColors[color].text} field-sizing-content min-h-[2rem] resize-none bg-transparent border-0 p-0 focus-visible:ring-0 shadow-none`}
+          autoFocus={editing}
+          placeholder={placeholder}
+          className={`text-sm ${columnColors[color].text} field-sizing-content min-h-[2rem] resize-none bg-transparent border-0 p-0 focus-visible:ring-0 shadow-none ${placeholderColors[color]}`}
         />
       </div>
     );
@@ -248,6 +263,32 @@ function ContentBlock({ content, color, onDelete, onSave, suffix }: {
   );
 }
 
+// Stacked block wrapper — shows layered paper effect when count > 1
+function StackedBlock({ count, color, children }: {
+  count: number;
+  color: 'blue' | 'orange' | 'green' | 'purple';
+  children: React.ReactNode;
+}) {
+  if (count <= 1) return <>{children}</>;
+
+  const stackColors = {
+    blue: 'bg-blue-50 border-blue-200',
+    orange: 'bg-orange-50 border-orange-200',
+    green: 'bg-green-50 border-green-200',
+    purple: 'bg-purple-50 border-purple-200',
+  };
+
+  return (
+    <div className={`relative ${count >= 3 ? 'mb-4' : 'mb-3'}`}>
+      {count >= 3 && (
+        <div className={`absolute left-1.5 right-1.5 -bottom-3 h-3 rounded-b-md border border-t-0 ${stackColors[color]}`} />
+      )}
+      <div className={`absolute left-0.5 right-0.5 -bottom-1.5 h-2 rounded-b-md border border-t-0 ${stackColors[color]}`} />
+      <div className="relative z-10">{children}</div>
+    </div>
+  );
+}
+
 // Coaching/suggestion wrapper
 function CoachingArea({ children }: { children: React.ReactNode }) {
   return (
@@ -268,7 +309,7 @@ function ProjectContent() {
   const [pasteModalOpen, setPasteModalOpen] = useState(false);
   const [pasteText, setPasteText] = useState('');
   const [pasteLoading, setPasteLoading] = useState(false);
-  const [newObservation, setNewObservation] = useState('');
+  const [archivedDialogOpen, setArchivedDialogOpen] = useState(false);
 
   // Core data
   const [observations, setObservations] = useState<Observation[]>([]);
@@ -278,6 +319,7 @@ function ProjectContent() {
 
   // Detail panel state
   const [detailItem, setDetailItem] = useState<DetailItem | null>(null);
+  const [newlyCreatedObsId, setNewlyCreatedObsId] = useState<string | null>(null);
 
   // Observation coaching state
   const [coachingText, setCoachingText] = useState<string | null>(null);
@@ -323,11 +365,13 @@ function ProjectContent() {
   const [harmSuggestions, setHarmSuggestions] = useState<Record<string, HarmSuggestion[]>>({});
   const [criterionSuggestions, setCriterionSuggestions] = useState<Record<string, CriterionSuggestion[]>>({});
   const [strategySuggestions, setStrategySuggestions] = useState<Record<string, StrategySuggestion[]>>({});
+  const [titleSuggestions, setTitleSuggestions] = useState<Record<string, string[]>>({});
 
   // Loading states for suggestions
   const [loadingHarmSuggestions, setLoadingHarmSuggestions] = useState<Record<string, boolean>>({});
   const [loadingCriterionSuggestions, setLoadingCriterionSuggestions] = useState<Record<string, boolean>>({});
   const [loadingStrategySuggestions, setLoadingStrategySuggestions] = useState<Record<string, boolean>>({});
+  const [loadingTitleSuggestions, setLoadingTitleSuggestions] = useState<Record<string, boolean>>({});
 
   // Error message state
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -348,6 +392,9 @@ function ProjectContent() {
   // e.g. { parentId: 'obs-123', type: 'harm' } or { parentId: 'harm-456', type: 'criterion' }
   const [inlineAdd, setInlineAdd] = useState<{ parentId: string; type: 'harm' | 'criterion' | 'strategy' } | null>(null);
 
+  // Detail view: track which input is focused so we only show suggestions when relevant
+  const [detailFocusedInput, setDetailFocusedInput] = useState<string | null>(null);
+
   // Observation coaching — debounced AI feedback
   const coachingAbortRef = useRef<AbortController | null>(null);
 
@@ -364,8 +411,7 @@ function ProjectContent() {
     setLoadingCoaching(false);
   }, []);
 
-  const handleObservationChange = useCallback((text: string) => {
-    setNewObservation(text);
+  const handleObservationCoaching = useCallback((text: string) => {
     setCoachingText(null);
 
     if (coachingTimerRef.current) {
@@ -415,7 +461,7 @@ function ProjectContent() {
   const handleHarmInputFocus = useCallback(async (obsId: string) => {
     if (!harmSuggestions[obsId] && !loadingHarmSuggestions[obsId]) {
       const obs = observations.find(o => o.id === obsId);
-      if (!obs) return;
+      if (!obs || !obs.content.trim()) return;
       setLoadingHarmSuggestions(prev => ({ ...prev, [obsId]: true }));
       try {
         const suggestions = await fetchSuggestions('harms', { observations: obs.content });
@@ -498,37 +544,45 @@ function ProjectContent() {
     }
   }, [strategySuggestions, loadingStrategySuggestions, criteria, harms]);
 
-  // Auto-load harm suggestions when detail panel opens
+  // Auto-load suggestions when detail panel opens
   useEffect(() => {
     if (detailItem) {
       handleHarmInputFocus(detailItem.id);
+      // Also preload criterion/strategy suggestions for existing harms/criteria
+      const obsHarms = harms.filter(h => h.observationIds.includes(detailItem.id));
+      obsHarms.forEach(harm => {
+        handleCriterionInputFocus(harm.id);
+        const harmCrit = criteria.filter(c => c.harmId === harm.id);
+        harmCrit.forEach(crit => {
+          handleStrategyInputFocus(crit.id);
+        });
+      });
     }
-  }, [detailItem, handleHarmInputFocus]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detailItem]);
 
   // ============ CRUD OPERATIONS ============
 
-  const handleAddObservation = async (): Promise<string | null> => {
-    if (!newObservation.trim()) return null;
-    const content = newObservation.trim();
-    setNewObservation('');
-    cancelCoaching();
+  const handleCreateAndOpenDetail = async () => {
+    const content = '';
+    const order = -Date.now(); // negative order so it sorts to the front
 
     if (db) {
       try {
-        const id = await createObservation(projectId, content);
+        const id = await createObservation(projectId, content, undefined, order);
         const observation: Observation = {
           id,
           projectId,
           content,
+          order,
           createdAt: new Date(),
         };
-        setObservations([...observations, observation]);
-        return id;
+        setObservations(prev => [observation, ...prev]);
+        setNewlyCreatedObsId(id);
+        setDetailItem({ type: 'observation', id });
       } catch (error) {
         console.error('Error creating observation:', error);
-        showError('Failed to save observation', error);
-        setNewObservation(content);
-        return null;
+        showError('Failed to create observation', error);
       }
     } else {
       const id = crypto.randomUUID();
@@ -536,12 +590,46 @@ function ProjectContent() {
         id,
         projectId,
         content,
+        order,
         createdAt: new Date(),
       };
-      setObservations([...observations, observation]);
-      return id;
+      setObservations(prev => [observation, ...prev]);
+      setNewlyCreatedObsId(id);
+      setDetailItem({ type: 'observation', id });
     }
   };
+
+  const handleDoneFromDetail = async () => {
+    if (newlyCreatedObsId) {
+      const obs = observations.find(o => o.id === newlyCreatedObsId);
+      if (obs && !obs.content.trim()) {
+        // Delete empty observation on Done
+        if (db) {
+          try { await deleteObservation(newlyCreatedObsId); } catch (e) { console.error('Error deleting empty observation:', e); }
+        }
+        setObservations(prev => prev.filter(o => o.id !== newlyCreatedObsId));
+      }
+    }
+    setNewlyCreatedObsId(null);
+    setDetailFocusedInput(null);
+    cancelCoaching();
+    setDetailItem(null);
+  };
+
+  // Cleanup empty observations when navigating away from a newly created one
+  useEffect(() => {
+    if (detailItem && newlyCreatedObsId && detailItem.id !== newlyCreatedObsId) {
+      const obs = observations.find(o => o.id === newlyCreatedObsId);
+      if (obs && !obs.content.trim()) {
+        if (db) {
+          deleteObservation(newlyCreatedObsId).catch(e => console.error('Error deleting empty observation:', e));
+        }
+        setObservations(prev => prev.filter(o => o.id !== newlyCreatedObsId));
+      }
+      setNewlyCreatedObsId(null);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detailItem]);
 
   // Branch: duplicate an observation's content into a new card, inserted after the source
   const handleAddObservationFromBranch = async (sourceObsId: string, content: string): Promise<string | null> => {
@@ -727,7 +815,7 @@ function ProjectContent() {
           const id = await createCriterion(projectId, harmId, suggestion.content);
           setCriteria([...criteria, { id, projectId, harmId, content: suggestion.content }]);
           // Auto-generate title when first criterion is added
-          maybeGenerateTitle(harmId, suggestion.content);
+          maybeGenerateTitleSuggestions(harmId, suggestion.content);
         } catch (error) { console.error('Error creating criterion:', error); return; }
       } else {
         setCriteria([...criteria, { id: crypto.randomUUID(), harmId, content: suggestion.content }]);
@@ -748,7 +836,7 @@ function ProjectContent() {
       try {
         const id = await createCriterion(projectId, harmId, content);
         setCriteria([...criteria, { id, projectId, harmId, content }]);
-        maybeGenerateTitle(harmId, content);
+        maybeGenerateTitleSuggestions(harmId, content);
         return id;
       } catch (error) {
         console.error('Error creating criterion:', error);
@@ -829,6 +917,100 @@ function ProjectContent() {
     }
   };
 
+  // Add a criterion when no harm exists yet — auto-creates a placeholder harm
+  const addStandaloneCriterion = async (obsId: string) => {
+    const content = customCriterionInputs[`standalone-${obsId}`]?.trim();
+    if (!content) return;
+    setCustomCriterionInputs(prev => ({ ...prev, [`standalone-${obsId}`]: '' }));
+
+    // Auto-create harm first
+    const harmId = await addCustomHarmWithContent(obsId, '');
+    if (!harmId) return;
+
+    if (db) {
+      try {
+        const id = await createCriterion(projectId, harmId, content);
+        setCriteria(prev => [...prev, { id, projectId, harmId, content }]);
+      } catch (error) {
+        console.error('Error creating criterion:', error);
+        showError('Failed to save criterion', error);
+      }
+    } else {
+      setCriteria(prev => [...prev, { id: crypto.randomUUID(), harmId, content }]);
+    }
+  };
+
+  // Add a strategy when no criterion exists yet — auto-creates harm + criterion
+  const addStandaloneStrategy = async (obsId: string) => {
+    const content = customStrategyInputs[`standalone-${obsId}`]?.trim();
+    if (!content) return;
+    const finalContent = content.startsWith('HMW') ? content : `HMW ${content}`;
+    setCustomStrategyInputs(prev => ({ ...prev, [`standalone-${obsId}`]: '' }));
+
+    // Auto-create harm
+    let harmId: string | null = null;
+    const obsHarms = harms.filter(h => h.observationIds.includes(obsId));
+    if (obsHarms.length > 0) {
+      harmId = obsHarms[0].id;
+    } else {
+      harmId = await addCustomHarmWithContent(obsId, '');
+    }
+    if (!harmId) return;
+
+    // Auto-create criterion
+    let criterionId: string | null = null;
+    const harmCriteria = criteria.filter(c => c.harmId === harmId);
+    if (harmCriteria.length > 0) {
+      criterionId = harmCriteria[0].id;
+    } else {
+      if (db) {
+        try {
+          const id = await createCriterion(projectId, harmId, '');
+          setCriteria(prev => [...prev, { id, projectId, harmId: harmId!, content: '' }]);
+          criterionId = id;
+        } catch (error) {
+          console.error('Error creating criterion:', error);
+          return;
+        }
+      } else {
+        criterionId = crypto.randomUUID();
+        setCriteria(prev => [...prev, { id: criterionId!, harmId: harmId!, content: '' }]);
+      }
+    }
+    if (!criterionId) return;
+
+    if (db) {
+      try {
+        const id = await createStrategy(projectId, criterionId, finalContent);
+        setStrategies(prev => [...prev, { id, projectId, criterionId: criterionId!, content: finalContent }]);
+      } catch (error) {
+        console.error('Error creating strategy:', error);
+        showError('Failed to save strategy', error);
+      }
+    } else {
+      setStrategies(prev => [...prev, { id: crypto.randomUUID(), criterionId: criterionId!, content: finalContent }]);
+    }
+  };
+
+  // Helper: create a harm with specific content (used by standalone functions)
+  const addCustomHarmWithContent = async (obsId: string, content: string): Promise<string | null> => {
+    if (db) {
+      try {
+        const id = await createHarm(projectId, [obsId], content);
+        setHarms(prev => [...prev, { id, projectId, observationIds: [obsId], content, createdAt: new Date() }]);
+        return id;
+      } catch (error) {
+        console.error('Error creating harm:', error);
+        showError('Failed to save harm', error);
+        return null;
+      }
+    } else {
+      const id = crypto.randomUUID();
+      setHarms(prev => [...prev, { id, projectId, observationIds: [obsId], content, createdAt: new Date() }]);
+      return id;
+    }
+  };
+
   const generateMoreStrategySuggestions = async (criterionId: string) => {
     const crit = criteria.find(c => c.id === criterionId);
     if (!crit || loadingStrategySuggestions[criterionId]) return;
@@ -846,32 +1028,53 @@ function ProjectContent() {
 
   // ============ TITLE GENERATION ============
 
-  const maybeGenerateTitle = useCallback(async (harmId: string, criterionContent: string) => {
+  const maybeGenerateTitleSuggestions = useCallback(async (harmId: string, criterionContent: string) => {
     // Find the observation that owns this harm
     const harm = harms.find(h => h.id === harmId);
     if (!harm) return;
     const obs = observations.find(o => harm.observationIds.includes(o.id));
     if (!obs || obs.title) return; // Already has a title
+    if (titleSuggestions[obs.id] || loadingTitleSuggestions[obs.id]) return; // Already loaded
 
+    setLoadingTitleSuggestions(prev => ({ ...prev, [obs.id]: true }));
     try {
       const results = await fetchSuggestions('insightTitle', {
         observation: obs.content,
         harm: harm.content,
         criterion: criterionContent,
       });
-      const title = results[0]?.trim();
-      if (title) {
-        // Update local state
-        setObservations(prev => prev.map(o => o.id === obs.id ? { ...o, title } : o));
-        // Persist to Firestore
-        if (db) {
-          updateObservation(obs.id, { title }).catch(e => console.error('Failed to save title:', e));
-        }
-      }
+      setTitleSuggestions(prev => ({ ...prev, [obs.id]: results.map(r => r.trim()).filter(Boolean) }));
     } catch (error) {
-      console.error('Error generating title:', error);
+      console.error('Error generating title suggestions:', error);
+    } finally {
+      setLoadingTitleSuggestions(prev => ({ ...prev, [obs.id]: false }));
     }
-  }, [harms, observations, projectId]);
+  }, [harms, observations, titleSuggestions, loadingTitleSuggestions]);
+
+  // Fetch title suggestions on focus (lazy loading by obsId)
+  const handleTitleFocus = useCallback(async (obsId: string) => {
+    if (titleSuggestions[obsId] || loadingTitleSuggestions[obsId]) return;
+    const obs = observations.find(o => o.id === obsId);
+    if (!obs || obs.title || !obs.content.trim()) return;
+
+    const obsHarms = harms.filter(h => h.observationIds.includes(obsId));
+    const topHarm = obsHarms[0];
+    const topCrit = topHarm ? criteria.find(c => c.harmId === topHarm.id) : undefined;
+
+    setLoadingTitleSuggestions(prev => ({ ...prev, [obsId]: true }));
+    try {
+      const results = await fetchSuggestions('insightTitle', {
+        observation: obs.content,
+        harm: topHarm?.content || '',
+        criterion: topCrit?.content || '',
+      });
+      setTitleSuggestions(prev => ({ ...prev, [obsId]: results.map(r => r.trim()).filter(Boolean) }));
+    } catch (error) {
+      console.error('Error generating title suggestions:', error);
+    } finally {
+      setLoadingTitleSuggestions(prev => ({ ...prev, [obsId]: false }));
+    }
+  }, [titleSuggestions, loadingTitleSuggestions, observations, harms, criteria]);
 
   // ============ HELPERS ============
 
@@ -894,6 +1097,23 @@ function ProjectContent() {
     if (db) {
       try { await updateProject(projectId, { archived: newArchived }); }
       catch (error) { console.error('Error updating archive status:', error); setIsArchived(!newArchived); }
+    }
+  };
+
+  const handleArchiveObservation = async (obsId: string) => {
+    setObservations(prev => prev.map(o => o.id === obsId ? { ...o, archived: true } : o));
+    setDetailItem(null);
+    if (db) {
+      try { await updateObservation(obsId, { archived: true }); }
+      catch (error) { console.error('Error archiving:', error); setObservations(prev => prev.map(o => o.id === obsId ? { ...o, archived: false } : o)); }
+    }
+  };
+
+  const handleUnarchiveObservation = async (obsId: string) => {
+    setObservations(prev => prev.map(o => o.id === obsId ? { ...o, archived: false } : o));
+    if (db) {
+      try { await updateObservation(obsId, { archived: false }); }
+      catch (error) { console.error('Error unarchiving:', error); setObservations(prev => prev.map(o => o.id === obsId ? { ...o, archived: true } : o)); }
     }
   };
 
@@ -925,6 +1145,14 @@ function ProjectContent() {
 
   const handleSaveObservationTitle = async (obsId: string, title: string) => {
     setObservations(prev => prev.map(o => o.id === obsId ? { ...o, title } : o));
+    // If title was cleared, invalidate cached suggestions so they regenerate on next focus
+    if (!title.trim()) {
+      setTitleSuggestions(prev => {
+        const next = { ...prev };
+        delete next[obsId];
+        return next;
+      });
+    }
     if (db) {
       updateObservation(obsId, { title }).catch(e => console.error('Failed to save title:', e));
     }
@@ -932,9 +1160,20 @@ function ProjectContent() {
 
   const handleSaveObservationContent = async (obsId: string, content: string) => {
     setObservations(prev => prev.map(o => o.id === obsId ? { ...o, content } : o));
+    // Invalidate cached harm suggestions so they'll re-fetch with updated content
+    setHarmSuggestions(prev => {
+      const next = { ...prev };
+      delete next[obsId];
+      return next;
+    });
     if (db) {
       updateObservation(obsId, { content }).catch(e => console.error('Failed to save observation:', e));
     }
+  };
+
+  const handleSaveObservationContentWithCoaching = async (obsId: string, content: string) => {
+    handleSaveObservationContent(obsId, content);
+    handleObservationCoaching(content);
   };
 
   const handleSaveHarmContent = async (harmId: string, content: string) => {
@@ -1122,38 +1361,76 @@ function ProjectContent() {
         {detailItem && detailObs ? (
           /* ============ DETAIL PANEL — 4-COLUMN CHAIN VIEW ============ */
           <div className="w-full">
-            {/* Back button */}
-            <div className="flex items-center gap-3 mb-4">
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setDetailItem(null)}
-                className="gap-1"
-              >
-                <BackIcon /> Back to board
-              </Button>
-            </div>
+            {/* Insight title + actions */}
+            <div className="mb-6">
+              <div className="flex items-center justify-between">
+                <InsightTitle
+                  title={detailObs.title}
+                  onSave={(title) => handleSaveObservationTitle(detailObs.id, title)}
+                  onFocus={() => handleTitleFocus(detailObs.id)}
+                  className="text-2xl"
+                />
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={async () => {
+                      const id = await handleAddObservationFromBranch(detailObs.id, detailObs.content);
+                      if (id) {
+                        setNewlyCreatedObsId(null);
+                        setDetailItem({ type: 'observation', id });
+                      }
+                    }}
+                    className="gap-1 text-muted-foreground"
+                  >
+                    <DuplicateIcon /> Duplicate
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => handleArchiveObservation(detailObs.id)}
+                    className="gap-1 text-muted-foreground"
+                  >
+                    <ArchiveIcon /> Archive
+                  </Button>
+                  <Button
+                    variant="default"
+                    size="sm"
+                    onClick={() => handleDoneFromDetail()}
+                  >
+                    Done
+                  </Button>
+                </div>
+              </div>
 
-            {/* Insight title + duplicate */}
-            <div className="flex items-center justify-between mb-6">
-              <InsightTitle
-                title={detailObs.title}
-                onSave={(title) => handleSaveObservationTitle(detailObs.id, title)}
-                className="text-2xl"
-              />
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={async () => {
-                  const id = await handleAddObservationFromBranch(detailObs.id, detailObs.content);
-                  if (id) {
-                    setDetailItem({ type: 'observation', id });
-                  }
-                }}
-                className="gap-1 text-muted-foreground"
-              >
-                <DuplicateIcon /> Duplicate
-              </Button>
+              {/* Title suggestions */}
+              {!detailObs.title && (titleSuggestions[detailObs.id] || loadingTitleSuggestions[detailObs.id]) && (
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  {loadingTitleSuggestions[detailObs.id] ? (
+                    <p className="text-xs text-muted-foreground animate-pulse">Generating title suggestions...</p>
+                  ) : (
+                    <>
+                      <span className="text-xs text-muted-foreground">Suggested titles:</span>
+                      {titleSuggestions[detailObs.id]?.map((title, i) => (
+                        <button
+                          key={i}
+                          onClick={() => {
+                            handleSaveObservationTitle(detailObs.id, title);
+                            setTitleSuggestions(prev => {
+                              const next = { ...prev };
+                              delete next[detailObs.id];
+                              return next;
+                            });
+                          }}
+                          className="text-xs px-2 py-1 rounded-md border border-border bg-muted/50 hover:bg-muted text-foreground transition-colors cursor-pointer"
+                        >
+                          {title}
+                        </button>
+                      ))}
+                    </>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* 4-column grid */}
@@ -1162,7 +1439,13 @@ function ProjectContent() {
               {/* Column 1: Observation (blue) */}
               <div className="space-y-3">
                 <ColumnHeader label="Observation" color="blue" />
-                <ContentBlock content={detailObs.content} color="blue" onSave={(c) => handleSaveObservationContent(detailObs.id, c)} />
+                <ContentBlock
+                  content={detailObs.content}
+                  color="blue"
+                  onSave={(c) => handleSaveObservationContentWithCoaching(detailObs.id, c)}
+                  startEditing={!!newlyCreatedObsId && newlyCreatedObsId === detailObs.id && !detailObs.content}
+                  placeholder="What did you see?"
+                />
                 {(coachingText || loadingCoaching) && (
                   <CoachingArea>
                     {loadingCoaching ? (
@@ -1174,178 +1457,291 @@ function ProjectContent() {
                 )}
               </div>
 
-              {/* Column 2: Harm (orange) — 1:1 with observation */}
+              {/* Column 2: Harms (orange) — multiple per observation */}
               <div className="space-y-3">
                 <ColumnHeader label="Harm or Opportunity" color="orange" />
-                {(() => {
-                  const obsHarm = getHarmsForObservation(detailObs.id)[0];
-                  if (obsHarm) {
-                    return (
-                      <ContentBlock
-                        content={obsHarm.content}
-                        color="orange"
-                        onDelete={() => handleDeleteHarm(obsHarm.id)}
-                        onSave={(c) => handleSaveHarmContent(obsHarm.id, c)}
-                      />
-                    );
-                  }
-                  return (
-                    <>
-                      <div className="space-y-1">
-                        <div className="px-3 py-2 rounded-md border bg-orange-50 border-orange-100 shadow-[inset_0_0_8px_rgba(249,115,22,0.25)] transition-shadow">
-                          <Textarea
-                            placeholder="What harm could come from this?"
-                            value={customHarmInputs[detailObs.id] || ''}
-                            onChange={(e) => setCustomHarmInputs(prev => ({ ...prev, [detailObs.id]: e.target.value }))}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' && !e.shiftKey) {
-                                e.preventDefault();
-                                addCustomHarm(detailObs.id);
-                              } else if (e.key === 'Escape') {
-                                setCustomHarmInputs(prev => ({ ...prev, [detailObs.id]: '' }));
-                                (e.target as HTMLTextAreaElement).blur();
-                              }
-                            }}
-                            onFocus={() => handleHarmInputFocus(detailObs.id)}
-                            autoFocus
-                            className="text-sm text-orange-900 field-sizing-content min-h-[2rem] resize-none bg-transparent border-0 p-0 focus-visible:ring-0 shadow-none placeholder:text-orange-300"
-                          />
-                        </div>
-                        <p className="text-xs text-muted-foreground">Enter to add · Esc to cancel</p>
-                      </div>
-                      <CoachingArea>
-                        <SuggestionPanel
-                          suggestions={harmSuggestions[detailObs.id]}
-                          loading={loadingHarmSuggestions[detailObs.id]}
-                          onToggle={(sid) => toggleHarmSuggestion(detailObs.id, sid)}
-                          onGenerateMore={() => generateMoreHarmSuggestions(detailObs.id)}
-                        />
-                      </CoachingArea>
-                    </>
-                  );
-                })()}
+
+                {/* All existing harms */}
+                {getHarmsForObservation(detailObs.id).map((harm) => (
+                  <ContentBlock
+                    key={harm.id}
+                    content={harm.content}
+                    color="orange"
+                    onDelete={() => handleDeleteHarm(harm.id)}
+                    onSave={(c) => handleSaveHarmContent(harm.id, c)}
+                    placeholder="What harm could come from this?"
+                  />
+                ))}
+
+                {/* Always show add-harm input */}
+                <div className="space-y-1">
+                  <div className="px-3 py-2 rounded-md border bg-orange-50 border-orange-100 shadow-[inset_0_0_8px_rgba(249,115,22,0.25)] transition-shadow">
+                    <Textarea
+                      placeholder="What harm could come from this?"
+                      value={customHarmInputs[detailObs.id] || ''}
+                      onChange={(e) => setCustomHarmInputs(prev => ({ ...prev, [detailObs.id]: e.target.value }))}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !e.shiftKey) {
+                          e.preventDefault();
+                          addCustomHarm(detailObs.id);
+                          setCustomHarmInputs(prev => ({ ...prev, [detailObs.id]: '' }));
+                        } else if (e.key === 'Escape') {
+                          setCustomHarmInputs(prev => ({ ...prev, [detailObs.id]: '' }));
+                          (e.target as HTMLTextAreaElement).blur();
+                        }
+                      }}
+                      onFocus={() => { handleHarmInputFocus(detailObs.id); setDetailFocusedInput(`harm-${detailObs.id}`); }}
+                      onBlur={() => setTimeout(() => setDetailFocusedInput(prev => prev === `harm-${detailObs.id}` ? null : prev), 200)}
+                      className="text-sm text-orange-900 field-sizing-content min-h-[2rem] resize-none bg-transparent border-0 p-0 focus-visible:ring-0 shadow-none placeholder:text-orange-300"
+                    />
+                  </div>
+                  {(customHarmInputs[detailObs.id] || '').trim() && (
+                    <p className="text-xs text-muted-foreground">Enter to add</p>
+                  )}
+                </div>
+
+                {/* Suggestion panel — only when input is focused */}
+                {detailFocusedInput === `harm-${detailObs.id}` && (
+                  <CoachingArea>
+                    <SuggestionPanel
+                      suggestions={harmSuggestions[detailObs.id]}
+                      loading={loadingHarmSuggestions[detailObs.id]}
+                      onToggle={(sid) => toggleHarmSuggestion(detailObs.id, sid)}
+                      onGenerateMore={() => generateMoreHarmSuggestions(detailObs.id)}
+                    />
+                  </CoachingArea>
+                )}
               </div>
 
-              {/* Column 3: Solution Criteria (green) */}
+              {/* Column 3: Solution Criteria (green) — grouped by harm */}
               <div className="space-y-3">
                 <ColumnHeader label="Solution Criteria" color="green" />
                 {(() => {
-                  const harm = getHarmsForObservation(detailObs.id)[0];
-                  if (!harm) {
-                    return <p className="text-xs text-muted-foreground italic">Add a harm first</p>;
-                  }
-                  const harmCriteria = getCriteriaForHarm(harm.id);
-                  const existingCrit = harmCriteria[0];
+                  const obsHarms = getHarmsForObservation(detailObs.id);
+
                   return (
                     <>
-                      {existingCrit ? (
-                        <ContentBlock
-                          content={existingCrit.content}
-                          color="green"
-                          onDelete={() => handleDeleteCriterion(existingCrit.id)}
-                          onSave={(c) => handleSaveCriterionContent(existingCrit.id, c)}
-                        />
-                      ) : (
-                        <>
-                          <div className="space-y-1">
-                            <div className="px-3 py-2 rounded-md border bg-green-50 border-green-100 shadow-[inset_0_0_8px_rgba(34,197,94,0.25)] transition-shadow">
-                              <Textarea
-                                placeholder="The solution should..."
-                                value={customCriterionInputs[harm.id] || ''}
-                                onChange={(e) => setCustomCriterionInputs(prev => ({ ...prev, [harm.id]: e.target.value }))}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter' && !e.shiftKey) {
-                                    e.preventDefault();
-                                    addCustomCriterion(harm.id);
-                                  } else if (e.key === 'Escape') {
-                                    setCustomCriterionInputs(prev => ({ ...prev, [harm.id]: '' }));
-                                    (e.target as HTMLTextAreaElement).blur();
-                                  }
-                                }}
-                                onFocus={() => handleCriterionInputFocus(harm.id)}
-                                className="text-sm text-green-900 field-sizing-content min-h-[2rem] resize-none bg-transparent border-0 p-0 focus-visible:ring-0 shadow-none placeholder:text-green-300"
+                      {obsHarms.map((harm) => {
+                        const harmCriteria = getCriteriaForHarm(harm.id);
+                        return (
+                          <div key={harm.id} className="space-y-2">
+                            {/* Harm label when multiple harms exist */}
+                            {obsHarms.length > 1 && (
+                              <p className="text-xs text-orange-600 font-medium truncate border-l-2 border-orange-300 pl-2" title={harm.content}>
+                                {harm.content}
+                              </p>
+                            )}
+
+                            {/* Existing criteria for this harm */}
+                            {harmCriteria.map((crit) => (
+                              <ContentBlock
+                                key={crit.id}
+                                content={crit.content}
+                                color="green"
+                                onDelete={() => handleDeleteCriterion(crit.id)}
+                                onSave={(c) => handleSaveCriterionContent(crit.id, c)}
                               />
+                            ))}
+
+                            {/* Add criterion input for this harm */}
+                            <div className="space-y-1">
+                              <div className="px-3 py-2 rounded-md border bg-green-50 border-green-100 shadow-[inset_0_0_8px_rgba(34,197,94,0.25)] transition-shadow">
+                                <Textarea
+                                  placeholder="The solution should..."
+                                  value={customCriterionInputs[harm.id] || ''}
+                                  onChange={(e) => setCustomCriterionInputs(prev => ({ ...prev, [harm.id]: e.target.value }))}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter' && !e.shiftKey) {
+                                      e.preventDefault();
+                                      addCustomCriterion(harm.id);
+                                      setCustomCriterionInputs(prev => ({ ...prev, [harm.id]: '' }));
+                                    } else if (e.key === 'Escape') {
+                                      setCustomCriterionInputs(prev => ({ ...prev, [harm.id]: '' }));
+                                      (e.target as HTMLTextAreaElement).blur();
+                                    }
+                                  }}
+                                  onFocus={() => { handleCriterionInputFocus(harm.id); setDetailFocusedInput(`crit-${harm.id}`); }}
+                                  onBlur={() => setTimeout(() => setDetailFocusedInput(prev => prev === `crit-${harm.id}` ? null : prev), 200)}
+                                  className="text-sm text-green-900 field-sizing-content min-h-[2rem] resize-none bg-transparent border-0 p-0 focus-visible:ring-0 shadow-none placeholder:text-green-300"
+                                />
+                              </div>
+                              {(customCriterionInputs[harm.id] || '').trim() && (
+                                <p className="text-xs text-muted-foreground">Enter to add</p>
+                              )}
                             </div>
-                            <p className="text-xs text-muted-foreground">Enter to add · Esc to cancel</p>
+
+                            {/* Suggestion panel — only when input is focused */}
+                            {detailFocusedInput === `crit-${harm.id}` && (
+                              <CoachingArea>
+                                <SuggestionPanel
+                                  suggestions={criterionSuggestions[harm.id]}
+                                  loading={loadingCriterionSuggestions[harm.id]}
+                                  onToggle={(sid) => toggleCriterionSuggestion(harm.id, sid)}
+                                  onGenerateMore={() => generateMoreCriterionSuggestions(harm.id)}
+                                />
+                              </CoachingArea>
+                            )}
                           </div>
-                          <CoachingArea>
-                            <SuggestionPanel
-                              suggestions={criterionSuggestions[harm.id]}
-                              loading={loadingCriterionSuggestions[harm.id]}
-                              onToggle={(sid) => toggleCriterionSuggestion(harm.id, sid)}
-                              onGenerateMore={() => generateMoreCriterionSuggestions(harm.id)}
+                        );
+                      })}
+
+                      {/* Standalone criterion input when no harms exist */}
+                      {obsHarms.length === 0 && (
+                        <div className="space-y-1">
+                          <div className="px-3 py-2 rounded-md border bg-green-50 border-green-100 shadow-[inset_0_0_8px_rgba(34,197,94,0.25)] transition-shadow">
+                            <Textarea
+                              placeholder="The solution should..."
+                              value={customCriterionInputs[`standalone-${detailObs.id}`] || ''}
+                              onChange={(e) => setCustomCriterionInputs(prev => ({ ...prev, [`standalone-${detailObs.id}`]: e.target.value }))}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' && !e.shiftKey) {
+                                  e.preventDefault();
+                                  addStandaloneCriterion(detailObs.id);
+                                  setCustomCriterionInputs(prev => ({ ...prev, [`standalone-${detailObs.id}`]: '' }));
+                                } else if (e.key === 'Escape') {
+                                  setCustomCriterionInputs(prev => ({ ...prev, [`standalone-${detailObs.id}`]: '' }));
+                                  (e.target as HTMLTextAreaElement).blur();
+                                }
+                              }}
+                              onFocus={() => setDetailFocusedInput(`crit-standalone-${detailObs.id}`)}
+                              onBlur={() => setTimeout(() => setDetailFocusedInput(prev => prev === `crit-standalone-${detailObs.id}` ? null : prev), 200)}
+                              className="text-sm text-green-900 field-sizing-content min-h-[2rem] resize-none bg-transparent border-0 p-0 focus-visible:ring-0 shadow-none placeholder:text-green-300"
                             />
-                          </CoachingArea>
-                        </>
+                          </div>
+                          {(customCriterionInputs[`standalone-${detailObs.id}`] || '').trim() && (
+                            <p className="text-xs text-muted-foreground">Enter to add</p>
+                          )}
+                        </div>
                       )}
                     </>
                   );
                 })()}
               </div>
 
-              {/* Column 4: Strategies (purple) */}
+              {/* Column 4: Strategies (purple) — grouped by harm → criterion */}
               <div className="space-y-3">
                 <ColumnHeader label="Strategies" color="purple" />
                 {(() => {
-                  const harm = getHarmsForObservation(detailObs.id)[0];
-                  const allCriteria = harm ? getCriteriaForHarm(harm.id) : [];
-                  if (allCriteria.length === 0) {
-                    return <p className="text-xs text-muted-foreground italic">Add a criterion first</p>;
-                  }
-                  return allCriteria.map((crit) => {
-                    const critStrategies = getStrategiesForCriterion(crit.id);
-                    return (
-                      <div key={crit.id} className="space-y-2">
-                        {allCriteria.length > 1 && (
-                          <p className="text-xs text-muted-foreground truncate" title={crit.content}>
-                            {crit.content}
-                          </p>
-                        )}
-                        {critStrategies.map((strat) => (
-                          <ContentBlock
-                            key={strat.id}
-                            content={strat.content}
-                            color="purple"
-                            onDelete={() => handleDeleteStrategy(strat.id)}
-                            onSave={(c) => handleSaveStrategyContent(strat.id, c)}
-                            suffix={strat.strategyType ? (
-                              <span className="text-xs text-purple-400 ml-1">({strat.strategyType})</span>
-                            ) : undefined}
-                          />
-                        ))}
+                  const obsHarms = getHarmsForObservation(detailObs.id);
+                  const allCriteria = obsHarms.flatMap(h => getCriteriaForHarm(h.id));
+                  const harmsWithCriteria = obsHarms.filter(h => getCriteriaForHarm(h.id).length > 0);
+                  const lastCriterion = allCriteria.length > 0 ? allCriteria[allCriteria.length - 1] : null;
+
+                  return (
+                    <>
+                      {/* Existing strategies grouped by harm → criterion */}
+                      {harmsWithCriteria.map((harm) => {
+                        const harmCriteria = getCriteriaForHarm(harm.id);
+                        return (
+                          <div key={harm.id} className="space-y-2">
+                            {/* Harm label when multiple harms have criteria */}
+                            {harmsWithCriteria.length > 1 && (
+                              <p className="text-xs text-orange-600 font-medium truncate border-l-2 border-orange-300 pl-2" title={harm.content}>
+                                {harm.content}
+                              </p>
+                            )}
+
+                            {harmCriteria.map((crit) => {
+                              const critStrategies = getStrategiesForCriterion(crit.id);
+                              return (
+                                <div key={crit.id} className="space-y-2">
+                                  {/* Criterion label when multiple criteria exist */}
+                                  {allCriteria.length > 1 && (
+                                    <p className="text-xs text-muted-foreground truncate" title={crit.content}>
+                                      {crit.content}
+                                    </p>
+                                  )}
+
+                                  {critStrategies.map((strat) => (
+                                    <ContentBlock
+                                      key={strat.id}
+                                      content={strat.content}
+                                      color="purple"
+                                      onDelete={() => handleDeleteStrategy(strat.id)}
+                                      onSave={(c) => handleSaveStrategyContent(strat.id, c)}
+                                      suffix={strat.strategyType ? (
+                                        <span className="text-xs text-purple-400 ml-1">({strat.strategyType})</span>
+                                      ) : undefined}
+                                    />
+                                  ))}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        );
+                      })}
+
+                      {/* Single strategy input at bottom — adds to last criterion, or standalone */}
+                      {lastCriterion ? (
+                        <>
+                          <div className="space-y-1">
+                            <div className="px-3 py-2 rounded-md border bg-purple-50 border-purple-100 shadow-[inset_0_0_8px_rgba(168,85,247,0.25)] transition-shadow">
+                              <Textarea
+                                placeholder="How might we...?"
+                                value={customStrategyInputs[lastCriterion.id] || ''}
+                                onChange={(e) => setCustomStrategyInputs(prev => ({ ...prev, [lastCriterion.id]: e.target.value }))}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' && !e.shiftKey) {
+                                    e.preventDefault();
+                                    addCustomStrategy(lastCriterion.id);
+                                    setCustomStrategyInputs(prev => ({ ...prev, [lastCriterion.id]: '' }));
+                                  } else if (e.key === 'Escape') {
+                                    setCustomStrategyInputs(prev => ({ ...prev, [lastCriterion.id]: '' }));
+                                    (e.target as HTMLTextAreaElement).blur();
+                                  }
+                                }}
+                                onFocus={() => { handleStrategyInputFocus(lastCriterion.id); setDetailFocusedInput(`strat-${lastCriterion.id}`); }}
+                                onBlur={() => setTimeout(() => setDetailFocusedInput(prev => prev === `strat-${lastCriterion.id}` ? null : prev), 200)}
+                                className="text-sm text-purple-900 field-sizing-content min-h-[2rem] resize-none bg-transparent border-0 p-0 focus-visible:ring-0 shadow-none placeholder:text-purple-300"
+                              />
+                            </div>
+                            {(customStrategyInputs[lastCriterion.id] || '').trim() && (
+                              <p className="text-xs text-muted-foreground">Enter to add</p>
+                            )}
+                          </div>
+
+                          {/* Suggestion panel — only when input is focused */}
+                          {detailFocusedInput === `strat-${lastCriterion.id}` && (
+                            <CoachingArea>
+                              <SuggestionPanel
+                                suggestions={strategySuggestions[lastCriterion.id]}
+                                loading={loadingStrategySuggestions[lastCriterion.id]}
+                                onToggle={(sid) => toggleStrategySuggestion(lastCriterion.id, sid)}
+                                onGenerateMore={() => generateMoreStrategySuggestions(lastCriterion.id)}
+                                showType
+                              />
+                            </CoachingArea>
+                          )}
+                        </>
+                      ) : (
                         <div className="space-y-1">
                           <div className="px-3 py-2 rounded-md border bg-purple-50 border-purple-100 shadow-[inset_0_0_8px_rgba(168,85,247,0.25)] transition-shadow">
                             <Textarea
                               placeholder="How might we...?"
-                              value={customStrategyInputs[crit.id] || ''}
-                              onChange={(e) => setCustomStrategyInputs(prev => ({ ...prev, [crit.id]: e.target.value }))}
+                              value={customStrategyInputs[`standalone-${detailObs.id}`] || ''}
+                              onChange={(e) => setCustomStrategyInputs(prev => ({ ...prev, [`standalone-${detailObs.id}`]: e.target.value }))}
                               onKeyDown={(e) => {
                                 if (e.key === 'Enter' && !e.shiftKey) {
                                   e.preventDefault();
-                                  addCustomStrategy(crit.id);
+                                  addStandaloneStrategy(detailObs.id);
+                                  setCustomStrategyInputs(prev => ({ ...prev, [`standalone-${detailObs.id}`]: '' }));
                                 } else if (e.key === 'Escape') {
-                                  setCustomStrategyInputs(prev => ({ ...prev, [crit.id]: '' }));
+                                  setCustomStrategyInputs(prev => ({ ...prev, [`standalone-${detailObs.id}`]: '' }));
                                   (e.target as HTMLTextAreaElement).blur();
                                 }
                               }}
-                              onFocus={() => handleStrategyInputFocus(crit.id)}
+                              onFocus={() => setDetailFocusedInput(`strat-standalone-${detailObs.id}`)}
+                              onBlur={() => setTimeout(() => setDetailFocusedInput(prev => prev === `strat-standalone-${detailObs.id}` ? null : prev), 200)}
                               className="text-sm text-purple-900 field-sizing-content min-h-[2rem] resize-none bg-transparent border-0 p-0 focus-visible:ring-0 shadow-none placeholder:text-purple-300"
                             />
                           </div>
-                          <p className="text-xs text-muted-foreground">Enter to add · Esc to cancel</p>
+                          {(customStrategyInputs[`standalone-${detailObs.id}`] || '').trim() && (
+                            <p className="text-xs text-muted-foreground">Enter to add</p>
+                          )}
                         </div>
-                        <CoachingArea>
-                          <SuggestionPanel
-                            suggestions={strategySuggestions[crit.id]}
-                            loading={loadingStrategySuggestions[crit.id]}
-                            onToggle={(sid) => toggleStrategySuggestion(crit.id, sid)}
-                            onGenerateMore={() => generateMoreStrategySuggestions(crit.id)}
-                            showType
-                          />
-                        </CoachingArea>
-                      </div>
-                    );
-                  });
+                      )}
+                    </>
+                  );
                 })()}
               </div>
 
@@ -1420,6 +1816,12 @@ function ProjectContent() {
                     <DropdownMenuItem onClick={() => setPasteModalOpen(true)}>
                       Paste Observations
                     </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onClick={() => setArchivedDialogOpen(true)}
+                      disabled={observations.filter(o => o.archived).length === 0}
+                    >
+                      Archived Insights ({observations.filter(o => o.archived).length})
+                    </DropdownMenuItem>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem onClick={handleToggleArchive}>
                       {isArchived ? 'Unarchive' : 'Archive'}
@@ -1465,12 +1867,54 @@ function ProjectContent() {
               </div>
             )}
 
+            {/* Archived Insights Modal */}
+            {archivedDialogOpen && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={() => setArchivedDialogOpen(false)}>
+                <div className="bg-background rounded-lg border shadow-lg p-6 w-full max-w-lg mx-4 space-y-4" onClick={e => e.stopPropagation()}>
+                  <h3 className="text-lg font-semibold">Archived Insights</h3>
+                  {observations.filter(o => o.archived).length === 0 ? (
+                    <p className="text-sm text-muted-foreground py-4 text-center">No archived insights</p>
+                  ) : (
+                    <div className="space-y-2 max-h-96 overflow-y-auto">
+                      {observations.filter(o => o.archived).map(obs => (
+                        <div key={obs.id} className="flex items-center justify-between p-3 rounded-md border bg-muted/50">
+                          <div className="flex-1 min-w-0 mr-3">
+                            {obs.title && <p className="text-sm font-medium truncate">{obs.title}</p>}
+                            <p className="text-sm text-muted-foreground truncate">{obs.content}</p>
+                          </div>
+                          <Button variant="outline" size="sm" onClick={() => handleUnarchiveObservation(obs.id)}>
+                            Unarchive
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <div className="flex justify-end">
+                    <Button variant="ghost" onClick={() => setArchivedDialogOpen(false)}>Close</Button>
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* Card Grid */}
             <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-              <SortableContext items={observations.map(o => o.id)} strategy={rectSortingStrategy}>
+              <SortableContext items={observations.filter(o => o.content.trim() && !o.archived).map(o => o.id)} strategy={rectSortingStrategy}>
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 items-start">
-                  {/* Existing insight cards */}
-                  {observations.map((obs) => (
+                  {/* New Insight Card — pinned to upper-left, NOT sortable */}
+                  <Card
+                    className="border-dashed cursor-pointer hover:border-foreground/30 transition-colors"
+                    onClick={handleCreateAndOpenDetail}
+                  >
+                    <CardContent className="pt-4 pb-4 flex items-center justify-center min-h-[120px]">
+                      <div className="flex items-center gap-2 text-muted-foreground">
+                        <PlusIcon />
+                        <span className="text-sm font-medium">New Insight</span>
+                      </div>
+                    </CardContent>
+                  </Card>
+
+                  {/* Existing insight cards — skip empty observations */}
+                  {observations.filter(o => o.content.trim() && !o.archived).map((obs) => (
                     <SortableCard
                       key={obs.id}
                       obs={obs}
@@ -1485,64 +1929,12 @@ function ProjectContent() {
                       handleSaveHarmContent={handleSaveHarmContent}
                       handleSaveCriterionContent={handleSaveCriterionContent}
                       handleSaveStrategyContent={handleSaveStrategyContent}
-                      handleDeleteHarm={handleDeleteHarm}
-                      handleDeleteCriterion={handleDeleteCriterion}
-                      handleDeleteStrategy={handleDeleteStrategy}
                       handleAddObservationFromBranch={handleAddObservationFromBranch}
                       customHarmInputs={customHarmInputs}
                       setCustomHarmInputs={setCustomHarmInputs}
                       addCustomHarm={addCustomHarm}
-                      customCriterionInputs={customCriterionInputs}
-                      setCustomCriterionInputs={setCustomCriterionInputs}
-                      addCustomCriterion={addCustomCriterion}
-                      customStrategyInputs={customStrategyInputs}
-                      setCustomStrategyInputs={setCustomStrategyInputs}
-                      addCustomStrategy={addCustomStrategy}
                     />
                   ))}
-
-                  {/* New Insight Card — always present, NOT sortable */}
-                  <Card className="border-dashed">
-                    <CardContent className="pt-4 pb-4 space-y-3">
-                      <p className="text-sm text-muted-foreground font-medium">[add title]</p>
-
-                      <Textarea
-                        placeholder="What did you observe?"
-                        value={newObservation}
-                        onChange={(e) => handleObservationChange(e.target.value)}
-                        className="min-h-[80px] resize-none text-sm"
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault();
-                            if (newObservation.trim()) {
-                              if (e.shiftKey) {
-                                // Shift+Enter: save observation and open inline harm input
-                                handleAddObservation().then((id) => {
-                                  if (id) setInlineAdd({ parentId: id, type: 'harm' });
-                                });
-                              } else {
-                                handleAddObservation();
-                              }
-                            }
-                          }
-                        }}
-                      />
-
-                      {/* Coaching text */}
-                      {loadingCoaching && (
-                        <p className="text-xs text-muted-foreground animate-pulse">Thinking...</p>
-                      )}
-                      {coachingText && !loadingCoaching && (
-                        <p className="text-xs text-amber-700 bg-amber-50 px-3 py-2 rounded-md">
-                          {coachingText}
-                        </p>
-                      )}
-
-                      <p className="text-xs text-muted-foreground">
-                        Enter to add &middot; Shift+Enter to add harms
-                      </p>
-                    </CardContent>
-                  </Card>
                 </div>
               </SortableContext>
             </DndContext>
@@ -1569,19 +1961,10 @@ function SortableCard({
   handleSaveHarmContent,
   handleSaveCriterionContent,
   handleSaveStrategyContent,
-  handleDeleteHarm,
-  handleDeleteCriterion,
-  handleDeleteStrategy,
   handleAddObservationFromBranch,
   customHarmInputs,
   setCustomHarmInputs,
   addCustomHarm,
-  customCriterionInputs,
-  setCustomCriterionInputs,
-  addCustomCriterion,
-  customStrategyInputs,
-  setCustomStrategyInputs,
-  addCustomStrategy,
 }: {
   obs: Observation;
   obsHarms: Harm[];
@@ -1595,19 +1978,10 @@ function SortableCard({
   handleSaveHarmContent: (harmId: string, content: string) => void;
   handleSaveCriterionContent: (criterionId: string, content: string) => void;
   handleSaveStrategyContent: (strategyId: string, content: string) => void;
-  handleDeleteHarm: (harmId: string) => void;
-  handleDeleteCriterion: (criterionId: string) => void;
-  handleDeleteStrategy: (strategyId: string) => void;
   handleAddObservationFromBranch: (sourceObsId: string, content: string) => Promise<string | null>;
   customHarmInputs: Record<string, string>;
   setCustomHarmInputs: React.Dispatch<React.SetStateAction<Record<string, string>>>;
   addCustomHarm: (obsId: string) => Promise<string | null>;
-  customCriterionInputs: Record<string, string>;
-  setCustomCriterionInputs: React.Dispatch<React.SetStateAction<Record<string, string>>>;
-  addCustomCriterion: (harmId: string) => Promise<string | null>;
-  customStrategyInputs: Record<string, string>;
-  setCustomStrategyInputs: React.Dispatch<React.SetStateAction<Record<string, string>>>;
-  addCustomStrategy: (criterionId: string) => void;
 }) {
   const {
     attributes,
@@ -1666,110 +2040,51 @@ function SortableCard({
         {/* Observation */}
         <ContentBlock content={obs.content} color="blue" onSave={(c) => handleSaveObservationContent(obs.id, c)} />
 
-        {/* Harms */}
-        {obsHarms.map((harm) => {
-          const harmCriteria = getCriteriaForHarm(harm.id);
-          return (
-            <div key={harm.id} className="space-y-2">
-              <ContentBlock
-                content={harm.content}
-                color="orange"
-                onDelete={() => handleDeleteHarm(harm.id)}
-                onSave={(c) => handleSaveHarmContent(harm.id, c)}
-              />
+        {/* Top harm only, with stack indicator */}
+        {obsHarms.length > 0 && (() => {
+          const topHarm = obsHarms[0];
+          const harmCriteria = getCriteriaForHarm(topHarm.id);
+          const topCrit = harmCriteria[0];
+          const critStrategies = topCrit ? getStrategiesForCriterion(topCrit.id) : [];
+          const topStrat = critStrategies[0];
 
-              {/* Inline add criterion */}
-              {inlineAdd && inlineAdd.parentId === harm.id && inlineAdd.type === 'criterion' && (
-                <div className="space-y-1">
-                  <div className="px-3 py-2 rounded-md border bg-green-50 border-green-100 shadow-[inset_0_0_8px_rgba(34,197,94,0.25)] transition-shadow">
-                    <Textarea
-                      autoFocus
-                      placeholder="What design criterion applies?"
-                      value={customCriterionInputs[harm.id] || ''}
-                      onChange={(e) => setCustomCriterionInputs(prev => ({ ...prev, [harm.id]: e.target.value }))}
-                      onKeyDown={async (e) => {
-                        if (e.key === 'Enter' && !e.shiftKey) {
-                          e.preventDefault();
-                          const critId = await addCustomCriterion(harm.id);
-                          if (critId) {
-                            setInlineAdd({ parentId: critId, type: 'strategy' });
-                          }
-                        } else if (e.key === 'Escape') {
-                          setInlineAdd(null);
-                        }
-                      }}
-                      onBlur={() => {
-                        if (!customCriterionInputs[harm.id]?.trim()) setInlineAdd(null);
-                      }}
-                      className="text-sm text-green-900 field-sizing-content min-h-[2rem] resize-none bg-transparent border-0 p-0 focus-visible:ring-0 shadow-none placeholder:text-green-300"
-                    />
-                  </div>
-                  <p className="text-xs text-muted-foreground">Enter to add · Esc to cancel</p>
-                </div>
+          return (
+            <>
+              <StackedBlock count={obsHarms.length} color="orange">
+                <ContentBlock
+                  content={topHarm.content}
+                  color="orange"
+                  onSave={(c) => handleSaveHarmContent(topHarm.id, c)}
+                />
+              </StackedBlock>
+
+              {topCrit && (
+                <StackedBlock count={harmCriteria.length} color="green">
+                  <ContentBlock
+                    content={topCrit.content}
+                    color="green"
+                    onSave={(c) => handleSaveCriterionContent(topCrit.id, c)}
+                  />
+                </StackedBlock>
               )}
 
-              {/* Criteria under this harm */}
-              {harmCriteria.map((crit) => {
-                const critStrategies = getStrategiesForCriterion(crit.id);
-                return (
-                  <div key={crit.id} className="space-y-1">
-                    <ContentBlock
-                      content={crit.content}
-                      color="green"
-                      onDelete={() => handleDeleteCriterion(crit.id)}
-                      onSave={(c) => handleSaveCriterionContent(crit.id, c)}
-                    />
-
-                    {/* Strategies under this criterion */}
-                    {critStrategies.map((strat) => (
-                      <div key={strat.id}>
-                        <ContentBlock
-                          content={strat.content}
-                          color="purple"
-                          onDelete={() => handleDeleteStrategy(strat.id)}
-                          onSave={(c) => handleSaveStrategyContent(strat.id, c)}
-                          suffix={strat.strategyType ? (
-                            <span className="text-xs text-purple-400 ml-1">({strat.strategyType})</span>
-                          ) : undefined}
-                        />
-                      </div>
-                    ))}
-
-                    {/* Inline add strategy */}
-                    {inlineAdd && inlineAdd.parentId === crit.id && inlineAdd.type === 'strategy' && (
-                      <div className="space-y-1">
-                        <div className="px-3 py-2 rounded-md border bg-purple-50 border-purple-100 shadow-[inset_0_0_8px_rgba(168,85,247,0.25)] transition-shadow">
-                          <Textarea
-                            autoFocus
-                            placeholder="How might we...?"
-                            value={customStrategyInputs[crit.id] || ''}
-                            onChange={(e) => setCustomStrategyInputs(prev => ({ ...prev, [crit.id]: e.target.value }))}
-                            onKeyDown={async (e) => {
-                              if (e.key === 'Enter' && !e.shiftKey) {
-                                e.preventDefault();
-                                await addCustomStrategy(crit.id);
-                                setInlineAdd(null);
-                              } else if (e.key === 'Escape') {
-                                setInlineAdd(null);
-                              }
-                            }}
-                            onBlur={() => {
-                              if (!customStrategyInputs[crit.id]?.trim()) setInlineAdd(null);
-                            }}
-                            className="text-sm text-purple-900 field-sizing-content min-h-[2rem] resize-none bg-transparent border-0 p-0 focus-visible:ring-0 shadow-none placeholder:text-purple-300"
-                          />
-                        </div>
-                        <p className="text-xs text-muted-foreground">Enter to add · Esc to cancel</p>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
+              {topStrat && (
+                <StackedBlock count={critStrategies.length} color="purple">
+                  <ContentBlock
+                    content={topStrat.content}
+                    color="purple"
+                    onSave={(c) => handleSaveStrategyContent(topStrat.id, c)}
+                    suffix={topStrat.strategyType ? (
+                      <span className="text-xs text-purple-400 ml-1">({topStrat.strategyType})</span>
+                    ) : undefined}
+                  />
+                </StackedBlock>
+              )}
+            </>
           );
-        })}
+        })()}
 
-        {/* Inline add input — harm (if no harm yet) */}
+        {/* Inline add input — harm */}
         {inlineAdd && inlineAdd.parentId === obs.id && inlineAdd.type === 'harm' && (
           <div className="space-y-1">
             <div className="px-3 py-2 rounded-md border bg-orange-50 border-orange-100 shadow-[inset_0_0_8px_rgba(249,115,22,0.25)] transition-shadow">
@@ -1781,10 +2096,8 @@ function SortableCard({
                 onKeyDown={async (e) => {
                   if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();
-                    const harmId = await addCustomHarm(obs.id);
-                    if (harmId) {
-                      setInlineAdd({ parentId: harmId, type: 'criterion' });
-                    }
+                    await addCustomHarm(obs.id);
+                    setInlineAdd(null);
                   } else if (e.key === 'Escape') {
                     setInlineAdd(null);
                   }
@@ -1799,71 +2112,58 @@ function SortableCard({
           </div>
         )}
 
-        {/* Context-aware add button + duplicate */}
-        <div className="flex gap-2">
-          {obsHarms.length === 0 ? (
-            (() => {
-              const isActive = inlineAdd?.parentId === obs.id && inlineAdd?.type === 'harm';
-              return (
-                <button
-                  onClick={() => setInlineAdd(isActive ? null : { parentId: obs.id, type: 'harm' })}
-                  className="flex-1 flex items-center justify-center gap-1 py-2 rounded-md border border-dashed border-border text-muted-foreground hover:text-foreground hover:border-foreground/20 transition-colors text-xs"
-                >
-                  {isActive ? <span>cancel</span> : <><PlusIcon /> <span>add harm</span></>}
-                </button>
-              );
-            })()
-          ) : (
-            (() => {
-              const harm = obsHarms[0];
-              const harmCrit = getCriteriaForHarm(harm.id);
-              const addLabel = harmCrit.length === 0 ? 'add criterion' : 'add strategy';
-              const isActive = harmCrit.length === 0
-                ? (inlineAdd?.parentId === harm.id && inlineAdd?.type === 'criterion')
-                : (inlineAdd?.parentId === harmCrit[harmCrit.length - 1]?.id && inlineAdd?.type === 'strategy');
-              return (
+        {/* Context-aware next-step button + duplicate */}
+        {(() => {
+          const nextStep = (() => {
+            if (obsHarms.length === 0) return { type: 'harm' as const, label: 'add harm' };
+            const topHarm = obsHarms[0];
+            const harmCriteria = getCriteriaForHarm(topHarm.id);
+            if (harmCriteria.length === 0) return { type: 'criterion' as const, label: 'add criterion' };
+            const topCrit = harmCriteria[0];
+            const critStrategies = getStrategiesForCriterion(topCrit.id);
+            if (critStrategies.length === 0) return { type: 'strategy' as const, label: 'add strategy' };
+            return null;
+          })();
+
+          return (
+            <div className="flex gap-2">
+              {nextStep && (
                 <button
                   onClick={() => {
-                    if (harmCrit.length === 0) {
-                      setInlineAdd(
-                        inlineAdd?.parentId === harm.id && inlineAdd?.type === 'criterion'
-                          ? null
-                          : { parentId: harm.id, type: 'criterion' }
-                      );
+                    if (nextStep.type === 'harm') {
+                      const isActive = inlineAdd?.parentId === obs.id && inlineAdd?.type === 'harm';
+                      setInlineAdd(isActive ? null : { parentId: obs.id, type: 'harm' });
                     } else {
-                      const lastCrit = harmCrit[harmCrit.length - 1];
-                      setInlineAdd(
-                        inlineAdd?.parentId === lastCrit.id && inlineAdd?.type === 'strategy'
-                          ? null
-                          : { parentId: lastCrit.id, type: 'strategy' }
-                      );
+                      setDetailItem({ type: 'observation', id: obs.id });
                     }
                   }}
                   className="flex-1 flex items-center justify-center gap-1 py-2 rounded-md border border-dashed border-border text-muted-foreground hover:text-foreground hover:border-foreground/20 transition-colors text-xs"
                 >
-                  {isActive ? <span>cancel</span> : <><PlusIcon /> <span>{addLabel}</span></>}
+                  {inlineAdd?.parentId === obs.id && inlineAdd?.type === 'harm' && nextStep.type === 'harm'
+                    ? <span>cancel</span>
+                    : <><PlusIcon /> <span>{nextStep.label}</span></>}
                 </button>
-              );
-            })()
-          )}
-          {/* Duplicate card */}
-          <button
-            onClick={async () => {
-              const id = await handleAddObservationFromBranch(obs.id, obs.content);
-              if (id) setInlineAdd({ parentId: id, type: 'harm' });
-            }}
-            className="flex items-center justify-center gap-1 py-2 px-3 rounded-md border border-dashed border-border text-muted-foreground hover:text-foreground hover:border-foreground/20 transition-colors text-xs"
-            title="Duplicate card"
-          >
-            <DuplicateIcon />
-          </button>
-        </div>
+              )}
+              {/* Duplicate card */}
+              <button
+                onClick={async () => {
+                  const id = await handleAddObservationFromBranch(obs.id, obs.content);
+                  if (id) setInlineAdd({ parentId: id, type: 'harm' });
+                }}
+                className="flex items-center justify-center gap-1 py-2 px-3 rounded-md border border-dashed border-border text-muted-foreground hover:text-foreground hover:border-foreground/20 transition-colors text-xs"
+                title="Duplicate card"
+              >
+                <DuplicateIcon />
+              </button>
+            </div>
+          );
+        })()}
       </CardContent>
     </Card>
   );
 }
 
-function InsightTitle({ title, onSave, className }: { title?: string; onSave: (title: string) => void; className?: string }) {
+function InsightTitle({ title, onSave, onFocus, className }: { title?: string; onSave: (title: string) => void; onFocus?: () => void; className?: string }) {
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(title || '');
   const sizeClass = className || 'text-sm';
@@ -1875,9 +2175,9 @@ function InsightTitle({ title, onSave, className }: { title?: string; onSave: (t
       <Input
         value={value}
         onChange={(e) => setValue(e.target.value)}
-        onBlur={() => { setEditing(false); if (value.trim()) onSave(value.trim()); }}
+        onBlur={() => { setEditing(false); if (value.trim() !== (title || '')) onSave(value.trim()); }}
         onKeyDown={(e) => {
-          if (e.key === 'Enter') { setEditing(false); if (value.trim()) onSave(value.trim()); }
+          if (e.key === 'Enter') { setEditing(false); onSave(value.trim()); }
           if (e.key === 'Escape') { setEditing(false); setValue(title || ''); }
         }}
         placeholder="Add title..."
@@ -1889,7 +2189,7 @@ function InsightTitle({ title, onSave, className }: { title?: string; onSave: (t
 
   return (
     <button
-      onClick={() => setEditing(true)}
+      onClick={() => { setEditing(true); onFocus?.(); }}
       className={`${sizeClass} font-medium text-left truncate ${title ? 'text-foreground' : 'text-muted-foreground'} hover:text-muted-foreground transition-colors`}
     >
       {title || '[add title]'}

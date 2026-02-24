@@ -23,6 +23,7 @@ export interface Observation {
   content: string;
   title?: string;
   order?: number;
+  archived?: boolean;
   clusterId?: string;
   createdAt: Date;
 }

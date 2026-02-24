@@ -149,7 +149,7 @@ export async function createObservation(projectId: string, content: string, titl
   return docRef.id;
 }
 
-export async function updateObservation(observationId: string, data: Partial<{ content: string; title: string; order: number }>): Promise<void> {
+export async function updateObservation(observationId: string, data: Partial<{ content: string; title: string; order: number; archived: boolean }>): Promise<void> {
   if (!db) throw new Error('Firestore not initialized');
 
   const docRef = doc(db, 'observations', observationId);
