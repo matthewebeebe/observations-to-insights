@@ -15,13 +15,14 @@ export interface Prompts {
 // How feedback on a column of harms, criteria or strategies should work and sound
 const FEEDBACK_STYLE = `First decide which items already do their job. Many will, and they don't have to be perfect or cover everything.
 
-Then respond with one line for the column as a whole, starting with "ALL:".
-- If there is one item and it works, say in one sentence what makes it strong.
-- If there are several, say what they do well together. Only if it clearly matters, add one thing to consider: that two of them say nearly the same thing, or that they all look at it from one side.
+Then always respond with one line for the column as a whole, starting with "ALL:".
+- If there are several, first check them side by side: do two of them say nearly the same thing, or do they all look at it from one person's side? If so, say what they do well together and then offer that as one thing to consider.
+- Otherwise, if every item works, open with "Looks great!" and then say specifically why.
+- Otherwise, say what is already working, without "Looks great!".
 
 After that, add a line only for an item that doesn't do its job yet, starting with its number, such as "#2:". Briefly name the useful thought in it, then offer the one idea that would help most, as an invitation such as "You could try..." or as a question. Write at most three of these, for the items where it helps most. Leave out items that work: having no such lines is common and fine. Don't repeat in the ALL line what a numbered line says.
 
-Be warm but calm and honest. Don't gush or open with praise words like "I love", "great" or "lovely", and only praise what is really there.
+Be warm but calm and honest. Apart from that "Looks great!", don't gush or open with praise words like "I love", "great" or "lovely", and only praise what is really there.
 
 Write to the person, 35 words at most per line, in plain, everyday words without any formatting. Be specific to what they wrote. Don't mention item numbers inside the sentences. Never quote their words back as a mistake, lecture about method, rewrite it for them or make up details they didn't mention.`;
 

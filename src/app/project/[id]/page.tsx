@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { useParams } from 'next/navigation';
 import { Header } from '@/components/layout/Header';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
@@ -464,10 +464,7 @@ function FeedbackPanel({ notes, loading, failed, onHide, onRefresh }: {
         ) : failed ? (
           <p>Couldn&apos;t get feedback right now.</p>
         ) : notes.map((note, i) => (
-          <div key={i}>
-            {note.about && <p className="truncate font-medium" title={note.about}>{note.about}</p>}
-            <p>{note.text}</p>
-          </div>
+          <p key={i}>{note.text}</p>
         ))}
         <div className="flex gap-3">
           <button onClick={onHide} className={quietLink}>Hide</button>
@@ -478,12 +475,31 @@ function FeedbackPanel({ notes, loading, failed, onHide, onRefresh }: {
   );
 }
 
-// Feedback on everything in a column, on request. It stays up while the items are being
+// The notes now showing in a column, for the boxes inside it
+const ColumnNotes = createContext<FeedbackNote[]>([]);
+
+// A box with any feedback about it right underneath
+function WithNote({ id, children }: { id: string; children: React.ReactNode }) {
+  const notes = useContext(ColumnNotes).filter(note => note.about === id);
+  if (notes.length === 0) return children;
+  return (
+    <div className="space-y-1.5">
+      {children}
+      <CoachingArea>
+        {notes.map((note, i) => <p key={i} className="text-xs text-amber-800">{note.text}</p>)}
+      </CoachingArea>
+    </div>
+  );
+}
+
+// Wraps a column to offer feedback on everything in it, on request. Notes on one item show
+// under its box, and the note on the whole column at the bottom. It stays up while the items are being
 // reworked, so that no note is lost halfway, and offers a fresh look once something changed.
-function ColumnFeedback({ type, observation, items }: {
+function ColumnFeedback({ type, observation, items, children }: {
   type: 'harmFeedback' | 'criterionFeedback' | 'strategyFeedback';
   observation?: string;
   items: FeedbackItem[];
+  children: React.ReactNode;
 }) {
   const [feedback, setFeedback] = useState<{ basis: string; loading: boolean; failed: boolean; notes: FeedbackNote[] } | null>(null);
   const [open, setOpen] = useState(false);
@@ -499,26 +515,31 @@ function ColumnFeedback({ type, observation, items }: {
       setFeedback(prev => (prev?.basis === basis ? { basis, loading: false, ...result } : prev));
     try {
       const lines = await fetchSuggestions(type, { observation, items: described });
-      finish({ failed: false, notes: parseNotes(lines, items) });
+      const notes = parseNotes(lines, items);
+      finish({ failed: notes.length === 0, notes });
     } catch (error) {
       console.error('Error fetching feedback:', error);
       finish({ failed: true, notes: [] });
     }
   };
 
-  if (open && feedback) {
-    return (
-      <FeedbackPanel
-        notes={feedback.notes}
-        loading={feedback.loading}
-        failed={feedback.failed}
-        onHide={() => setOpen(false)}
-        onRefresh={(outdated || feedback.failed) && items.length > 0 ? load : undefined}
-      />
-    );
-  }
-  if (items.length === 0) return null;
-  return <FeedbackLink onClick={() => (feedback && !outdated && !feedback.failed ? setOpen(true) : load())} />;
+  const showing = open ? feedback : null;
+  return (
+    <ColumnNotes.Provider value={showing?.notes ?? []}>
+      {children}
+      {showing ? (
+        <FeedbackPanel
+          notes={showing.notes.filter(note => !note.about)}
+          loading={showing.loading}
+          failed={showing.failed}
+          onHide={() => setOpen(false)}
+          onRefresh={(outdated || showing.failed) && items.length > 0 ? load : undefined}
+        />
+      ) : items.length > 0 && (
+        <FeedbackLink onClick={() => (feedback && !outdated && !feedback.failed ? setOpen(true) : load())} />
+      )}
+    </ColumnNotes.Provider>
+  );
 }
 
 function ProjectContent() {
@@ -1602,17 +1623,24 @@ function ProjectContent() {
               {/* Column 2: Harms (orange) — multiple per observation */}
               <div className="space-y-3">
                 <ColumnHeader label="Harm or Opportunity" color="orange" />
+                <ColumnFeedback
+                  key={`harms-${detailObs.id}`}
+                  type="harmFeedback"
+                  observation={detailObs.content}
+                  items={getHarmsForObservation(detailObs.id).filter(h => !isBlank(h)).map(h => ({ id: h.id, text: h.content }))}
+                >
 
                 {/* All existing harms */}
                 {getHarmsForObservation(detailObs.id).filter(h => !isBlank(h)).map((harm) => (
-                  <ContentBlock
-                    key={harm.id}
-                    content={harm.content}
-                    color="orange"
-                    onDelete={() => handleDeleteHarm(harm.id)}
-                    onSave={(c) => handleSaveHarmContent(harm.id, c)}
-                    placeholder="What harm or opportunity do you see?"
-                  />
+                  <WithNote key={harm.id} id={harm.id}>
+                    <ContentBlock
+                      content={harm.content}
+                      color="orange"
+                      onDelete={() => handleDeleteHarm(harm.id)}
+                      onSave={(c) => handleSaveHarmContent(harm.id, c)}
+                      placeholder="What harm or opportunity do you see?"
+                    />
+                  </WithNote>
                 ))}
 
                 {/* Always show add-harm input */}
@@ -1637,18 +1665,19 @@ function ProjectContent() {
                     />
                   </CoachingArea>
                 )}
-
-                <ColumnFeedback
-                  key={`harms-${detailObs.id}`}
-                  type="harmFeedback"
-                  observation={detailObs.content}
-                  items={getHarmsForObservation(detailObs.id).filter(h => !isBlank(h)).map(h => ({ text: h.content }))}
-                />
+                </ColumnFeedback>
               </div>
 
               {/* Column 3: Solution Criteria (green) — grouped by harm */}
               <div className="space-y-3">
                 <ColumnHeader label="Solution Criteria" color="green" />
+                <ColumnFeedback
+                  key={`criteria-${detailObs.id}`}
+                  type="criterionFeedback"
+                  items={getHarmsForObservation(detailObs.id).flatMap(h =>
+                    getCriteriaForHarm(h.id).filter(c => !isBlank(c)).map(c => ({ id: c.id, text: c.content, harm: h.content }))
+                  )}
+                >
                 {(() => {
                   const obsHarms = getHarmsForObservation(detailObs.id);
 
@@ -1665,13 +1694,14 @@ function ProjectContent() {
 
                             {/* Existing criteria for this harm */}
                             {harmCriteria.filter(c => !isBlank(c)).map((crit) => (
-                              <ContentBlock
-                                key={crit.id}
-                                content={crit.content}
-                                color="green"
-                                onDelete={() => handleDeleteCriterion(crit.id)}
-                                onSave={(c) => handleSaveCriterionContent(crit.id, c)}
-                              />
+                              <WithNote key={crit.id} id={crit.id}>
+                                <ContentBlock
+                                  content={crit.content}
+                                  color="green"
+                                  onDelete={() => handleDeleteCriterion(crit.id)}
+                                  onSave={(c) => handleSaveCriterionContent(crit.id, c)}
+                                />
+                              </WithNote>
                             ))}
 
                             {/* Add criterion input for this harm */}
@@ -1721,19 +1751,21 @@ function ProjectContent() {
                     </>
                   );
                 })()}
-
-                <ColumnFeedback
-                  key={`criteria-${detailObs.id}`}
-                  type="criterionFeedback"
-                  items={getHarmsForObservation(detailObs.id).flatMap(h =>
-                    getCriteriaForHarm(h.id).filter(c => !isBlank(c)).map(c => ({ text: c.content, harm: h.content }))
-                  )}
-                />
+                </ColumnFeedback>
               </div>
 
               {/* Column 4: Strategies (purple) — grouped by harm → criterion */}
               <div className="space-y-3">
                 <ColumnHeader label="Strategies" color="purple" />
+                <ColumnFeedback
+                  key={`strategies-${detailObs.id}`}
+                  type="strategyFeedback"
+                  items={getHarmsForObservation(detailObs.id).flatMap(h =>
+                    getCriteriaForHarm(h.id).flatMap(c =>
+                      getStrategiesForCriterion(c.id).map(s => ({ id: s.id, text: s.content, harm: h.content, criterion: c.content }))
+                    )
+                  )}
+                >
                 {(() => {
                   const obsHarms = getHarmsForObservation(detailObs.id);
                   const allCriteria = obsHarms.flatMap(h => getCriteriaForHarm(h.id));
@@ -1761,16 +1793,17 @@ function ProjectContent() {
                                   )}
 
                                   {critStrategies.map((strat) => (
-                                    <ContentBlock
-                                      key={strat.id}
-                                      content={strat.content}
-                                      color="purple"
-                                      onDelete={() => handleDeleteStrategy(strat.id)}
-                                      onSave={(c) => handleSaveStrategyContent(strat.id, c)}
-                                      suffix={strat.approach ? (
-                                        <span className="text-xs text-purple-400 ml-1">({strat.approach})</span>
-                                      ) : undefined}
-                                    />
+                                    <WithNote key={strat.id} id={strat.id}>
+                                      <ContentBlock
+                                        content={strat.content}
+                                        color="purple"
+                                        onDelete={() => handleDeleteStrategy(strat.id)}
+                                        onSave={(c) => handleSaveStrategyContent(strat.id, c)}
+                                        suffix={strat.approach ? (
+                                          <span className="text-xs text-purple-400 ml-1">({strat.approach})</span>
+                                        ) : undefined}
+                                      />
+                                    </WithNote>
                                   ))}
 
                                   <AddBox
@@ -1822,16 +1855,7 @@ function ProjectContent() {
                     </>
                   );
                 })()}
-
-                <ColumnFeedback
-                  key={`strategies-${detailObs.id}`}
-                  type="strategyFeedback"
-                  items={getHarmsForObservation(detailObs.id).flatMap(h =>
-                    getCriteriaForHarm(h.id).flatMap(c =>
-                      getStrategiesForCriterion(c.id).map(s => ({ text: s.content, harm: h.content, criterion: c.content }))
-                    )
-                  )}
-                />
+                </ColumnFeedback>
               </div>
 
             </div>

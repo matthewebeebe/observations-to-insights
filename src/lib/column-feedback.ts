@@ -1,12 +1,13 @@
 // One item in a column, with the steps it builds on
 export interface FeedbackItem {
+  id: string;
   text: string;
   harm?: string;
   criterion?: string;
 }
 
 export interface FeedbackNote {
-  // The item this note is about, or undefined for the column as a whole
+  // The id of the item this note is about, or undefined for the column as a whole
   about?: string;
   text: string;
 }
@@ -33,10 +34,14 @@ export function parseNotes(lines: string[], items: FeedbackItem[]): FeedbackNote
   for (const line of lines) {
     const match = line.match(/^\W*?(?:all|#\s*(\d+))\W*[:\-–—]\W*\s*(?=\S)/i);
     const text = match ? line.slice(match[0].length) : line;
-    const about = match?.[1] ? items[Number(match[1]) - 1]?.text : undefined;
+    const about = match?.[1] ? items[Number(match[1]) - 1]?.id : undefined;
     // An unlabeled line continues the note before it
     if (!match && notes.length > 0) notes[notes.length - 1].text += ` ${text}`;
     else notes.push(about ? { about, text } : { text });
+  }
+  // There is always a note on the whole column, even if the answer left it out
+  if (notes.length > 0 && notes.every(note => note.about)) {
+    notes.unshift({ text: 'You have a good start here. See the ideas under the boxes above.' });
   }
   return notes;
 }
