@@ -328,6 +328,60 @@ function ProjectContext({ context, onSave }: { context: string; onSave: (context
   );
 }
 
+// The empty box at the end of each column. Enter adds what was typed, and so does clicking
+// away, so that nothing is left behind unsaved. Escape clears it.
+function AddBox({ color, placeholder, value, onChange, onSubmit, focusKey, onFocus, onLeave }: {
+  color: 'orange' | 'green' | 'purple';
+  placeholder: string;
+  value: string;
+  onChange: (value: string) => void;
+  onSubmit: () => void;
+  focusKey: string;
+  onFocus: () => void;
+  onLeave: (focusKey: string) => void;
+}) {
+  const cancelled = useRef(false);
+  const colors = {
+    orange: { box: 'bg-orange-50 border-orange-100 shadow-[inset_0_0_8px_rgba(249,115,22,0.25)]', text: 'text-orange-900 placeholder:text-orange-300' },
+    green: { box: 'bg-green-50 border-green-100 shadow-[inset_0_0_8px_rgba(34,197,94,0.25)]', text: 'text-green-900 placeholder:text-green-300' },
+    purple: { box: 'bg-purple-50 border-purple-100 shadow-[inset_0_0_8px_rgba(168,85,247,0.25)]', text: 'text-purple-900 placeholder:text-purple-300' },
+  }[color];
+
+  return (
+    <div className="space-y-1">
+      <div className={`px-3 py-2 rounded-md border transition-shadow ${colors.box}`}>
+        <Textarea
+          data-add-box={focusKey}
+          placeholder={placeholder}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault();
+              onSubmit();
+            } else if (e.key === 'Escape') {
+              cancelled.current = true;
+              onChange('');
+              e.currentTarget.blur();
+            }
+          }}
+          onFocus={() => { cancelled.current = false; onFocus(); }}
+          onBlur={(e) => {
+            // Switching to another window also blurs the box, but it stays the active element: keep the draft
+            if (document.activeElement === e.currentTarget) return;
+            if (!cancelled.current && value.trim()) onSubmit();
+            onLeave(focusKey);
+          }}
+          className={`text-sm field-sizing-content min-h-[2rem] resize-none bg-transparent border-0 p-0 focus-visible:ring-0 shadow-none ${colors.text}`}
+        />
+      </div>
+      {value.trim() && (
+        <p className="text-xs text-muted-foreground">Enter to add</p>
+      )}
+    </div>
+  );
+}
+
 // Shows which harm or criterion the items below it belong to
 function LinkLabel({ content, color, blank }: { content: string; color: 'orange' | 'green'; blank: string }) {
   const colors = color === 'orange' ? 'text-orange-600 border-orange-300' : 'text-green-700 border-green-300';
@@ -515,6 +569,10 @@ function ProjectContent() {
 
   // Detail view: track which input is focused so we only show suggestions when relevant
   const [detailFocusedInput, setDetailFocusedInput] = useState<string | null>(null);
+  // Hides a box's suggestions once it loses focus, unless another box has taken over
+  const leaveBox = (focusKey: string) => {
+    setTimeout(() => setDetailFocusedInput(prev => (prev === focusKey ? null : prev)), 200);
+  };
 
   // Observation coaching — debounced AI feedback
   const coachingAbortRef = useRef<AbortController | null>(null);
@@ -662,13 +720,32 @@ function ProjectContent() {
     }
   };
 
+  // The first criterion and strategy boxes are replaced once the step before them is saved.
+  // If someone is already in one, carry them and their draft over to the new box.
+  const openObsId = detailItem?.id;
+  const firstHarmId = harms.find(h => openObsId && h.observationIds.includes(openObsId))?.id;
+  const firstCriterionId = criteria.find(c => harms.some(h => h.id === c.harmId && openObsId && h.observationIds.includes(openObsId)))?.id;
+  useEffect(() => {
+    const move = (from: string, to: string, draftKey: string, newKey: string, setDrafts: typeof setCustomCriterionInputs) => {
+      if (detailFocusedInput !== from) return;
+      setDrafts(prev => ({ ...prev, [newKey]: prev[draftKey] || prev[newKey] || '', [draftKey]: '' }));
+      const box = document.querySelector<HTMLTextAreaElement>(`[data-add-box="${to}"]`);
+      // After the draft is in place, so the cursor lands at its end
+      setTimeout(() => { box?.focus(); box?.setSelectionRange(box.value.length, box.value.length); });
+    };
+    const draftKey = `standalone-${openObsId}`;
+    if (firstHarmId) move(`crit-${draftKey}`, `crit-${firstHarmId}`, draftKey, firstHarmId, setCustomCriterionInputs);
+    if (firstCriterionId) move(`strat-${draftKey}`, `strat-${firstCriterionId}`, draftKey, firstCriterionId, setCustomStrategyInputs);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [firstHarmId, firstCriterionId]);
+
   // Tidy up whenever the open card changes or closes, whether by Done, Archive, Duplicate or Back
   useEffect(() => {
     if (!detailItem) setDetailFocusedInput(null);
     cancelCoaching();
     if (newlyCreatedObsId && detailItem?.id !== newlyCreatedObsId) {
       const obs = observations.find(o => o.id === newlyCreatedObsId);
-      if (obs && !isWritten(obs)) {
+      if (obs && !isWritten(obs) && !savingHarm.current[obs.id]) {
         if (db) {
           deleteObservation(newlyCreatedObsId).catch(e => console.error('Error deleting empty observation:', e));
         }
@@ -791,7 +868,17 @@ function ProjectContent() {
     return id;
   };
 
-  const addCriterion = async (harmId: string, content: string): Promise<string | null> => {
+  const addCriterion = (harmId: string, content: string): Promise<string | null> => {
+    const saving = saveNewCriterion(harmId, content);
+    savingCriterion.current[harmId] = saving;
+    setSavingStep(true);
+    return saving.finally(() => {
+      setSavingStep(false);
+      if (savingCriterion.current[harmId] === saving) delete savingCriterion.current[harmId];
+    });
+  };
+
+  const saveNewCriterion = async (harmId: string, content: string): Promise<string | null> => {
     const blank = criteria.find(c => c.harmId === harmId && isBlank(c));
     if (blank) {
       if (content) handleSaveCriterionContent(blank.id, content);
@@ -867,7 +954,7 @@ function ProjectContent() {
     setCustomCriterionInputs(prev => ({ ...prev, [`standalone-${obsId}`]: '' }));
 
     // Auto-create harm first
-    const harmId = await addCustomHarmWithContent(obsId, '');
+    const harmId = await (savingHarm.current[obsId] ?? addCustomHarmWithContent(obsId, ''));
     if (!harmId) return;
 
     await addCriterion(harmId, content);
@@ -886,7 +973,7 @@ function ProjectContent() {
     if (obsHarms.length > 0) {
       harmId = obsHarms[0].id;
     } else {
-      harmId = await addCustomHarmWithContent(obsId, '');
+      harmId = await (savingHarm.current[obsId] ?? addCustomHarmWithContent(obsId, ''));
     }
     if (!harmId) return;
 
@@ -896,7 +983,7 @@ function ProjectContent() {
     if (harmCriteria.length > 0) {
       criterionId = harmCriteria[0].id;
     } else {
-      criterionId = await addCriterion(harmId, '');
+      criterionId = await (savingCriterion.current[harmId] ?? addCriterion(harmId, ''));
     }
     if (!criterionId) return;
 
@@ -904,7 +991,23 @@ function ProjectContent() {
   };
 
   // Helper: create a harm with specific content (used by standalone functions)
-  const addCustomHarmWithContent = async (obsId: string, content: string): Promise<string | null> => {
+  // Saves still on their way, by observation (harms) or harm (criteria). A later step waits for
+  // the one before it instead of creating a blank one.
+  const savingHarm = useRef<Record<string, Promise<string | null>>>({});
+  const savingCriterion = useRef<Record<string, Promise<string | null>>>({});
+  const [savingStep, setSavingStep] = useState(false);
+
+  const addCustomHarmWithContent = (obsId: string, content: string): Promise<string | null> => {
+    const saving = saveNewHarm(obsId, content);
+    savingHarm.current[obsId] = saving;
+    setSavingStep(true);
+    return saving.finally(() => {
+      setSavingStep(false);
+      if (savingHarm.current[obsId] === saving) delete savingHarm.current[obsId];
+    });
+  };
+
+  const saveNewHarm = async (obsId: string, content: string): Promise<string | null> => {
     const blank = harms.find(h => h.observationIds.includes(obsId) && isBlank(h));
     if (blank) {
       if (content) handleSaveHarmContent(blank.id, content);
@@ -1416,31 +1519,16 @@ function ProjectContent() {
                 ))}
 
                 {/* Always show add-harm input */}
-                <div className="space-y-1">
-                  <div className="px-3 py-2 rounded-md border bg-orange-50 border-orange-100 shadow-[inset_0_0_8px_rgba(249,115,22,0.25)] transition-shadow">
-                    <Textarea
-                      placeholder="What harm or opportunity do you see?"
-                      value={customHarmInputs[detailObs.id] || ''}
-                      onChange={(e) => setCustomHarmInputs(prev => ({ ...prev, [detailObs.id]: e.target.value }))}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && !e.shiftKey) {
-                          e.preventDefault();
-                          addCustomHarm(detailObs.id);
-                          setCustomHarmInputs(prev => ({ ...prev, [detailObs.id]: '' }));
-                        } else if (e.key === 'Escape') {
-                          setCustomHarmInputs(prev => ({ ...prev, [detailObs.id]: '' }));
-                          (e.target as HTMLTextAreaElement).blur();
-                        }
-                      }}
-                      onFocus={() => { loadHarmSuggestions(detailObs.id); setDetailFocusedInput(`harm-${detailObs.id}`); }}
-                      onBlur={() => setTimeout(() => setDetailFocusedInput(prev => prev === `harm-${detailObs.id}` ? null : prev), 200)}
-                      className="text-sm text-orange-900 field-sizing-content min-h-[2rem] resize-none bg-transparent border-0 p-0 focus-visible:ring-0 shadow-none placeholder:text-orange-300"
-                    />
-                  </div>
-                  {(customHarmInputs[detailObs.id] || '').trim() && (
-                    <p className="text-xs text-muted-foreground">Enter to add</p>
-                  )}
-                </div>
+                <AddBox
+                  color="orange"
+                  placeholder="What harm or opportunity do you see?"
+                  value={customHarmInputs[detailObs.id] || ''}
+                  onChange={(v) => setCustomHarmInputs(prev => ({ ...prev, [detailObs.id]: v }))}
+                  onSubmit={() => addCustomHarm(detailObs.id)}
+                  focusKey={`harm-${detailObs.id}`}
+                  onFocus={() => { loadHarmSuggestions(detailObs.id); setDetailFocusedInput(`harm-${detailObs.id}`); }}
+                  onLeave={leaveBox}
+                />
 
                 {/* Suggestion panel — only when input is focused */}
                 {detailFocusedInput === `harm-${detailObs.id}` && (
@@ -1483,31 +1571,16 @@ function ProjectContent() {
                             ))}
 
                             {/* Add criterion input for this harm */}
-                            <div className="space-y-1">
-                              <div className="px-3 py-2 rounded-md border bg-green-50 border-green-100 shadow-[inset_0_0_8px_rgba(34,197,94,0.25)] transition-shadow">
-                                <Textarea
-                                  placeholder="The solution should..."
-                                  value={customCriterionInputs[harm.id] || ''}
-                                  onChange={(e) => setCustomCriterionInputs(prev => ({ ...prev, [harm.id]: e.target.value }))}
-                                  onKeyDown={(e) => {
-                                    if (e.key === 'Enter' && !e.shiftKey) {
-                                      e.preventDefault();
-                                      addCustomCriterion(harm.id);
-                                      setCustomCriterionInputs(prev => ({ ...prev, [harm.id]: '' }));
-                                    } else if (e.key === 'Escape') {
-                                      setCustomCriterionInputs(prev => ({ ...prev, [harm.id]: '' }));
-                                      (e.target as HTMLTextAreaElement).blur();
-                                    }
-                                  }}
-                                  onFocus={() => { loadCriterionSuggestions(harm.id); setDetailFocusedInput(`crit-${harm.id}`); }}
-                                  onBlur={() => setTimeout(() => setDetailFocusedInput(prev => prev === `crit-${harm.id}` ? null : prev), 200)}
-                                  className="text-sm text-green-900 field-sizing-content min-h-[2rem] resize-none bg-transparent border-0 p-0 focus-visible:ring-0 shadow-none placeholder:text-green-300"
-                                />
-                              </div>
-                              {(customCriterionInputs[harm.id] || '').trim() && (
-                                <p className="text-xs text-muted-foreground">Enter to add</p>
-                              )}
-                            </div>
+                            <AddBox
+                              color="green"
+                              placeholder="The solution should..."
+                              value={customCriterionInputs[harm.id] || ''}
+                              onChange={(v) => setCustomCriterionInputs(prev => ({ ...prev, [harm.id]: v }))}
+                              onSubmit={() => addCustomCriterion(harm.id)}
+                              focusKey={`crit-${harm.id}`}
+                              onFocus={() => { loadCriterionSuggestions(harm.id); setDetailFocusedInput(`crit-${harm.id}`); }}
+                              onLeave={leaveBox}
+                            />
 
                             {/* Suggestion panel — only when input is focused */}
                             {detailFocusedInput === `crit-${harm.id}` && (
@@ -1525,29 +1598,19 @@ function ProjectContent() {
 
                       {/* Standalone criterion input when no harms exist */}
                       {obsHarms.length === 0 && (
-                        <div className="space-y-1">
-                          <div className="px-3 py-2 rounded-md border bg-green-50 border-green-100 shadow-[inset_0_0_8px_rgba(34,197,94,0.25)] transition-shadow">
-                            <Textarea
-                              placeholder="The solution should..."
-                              value={customCriterionInputs[`standalone-${detailObs.id}`] || ''}
-                              onChange={(e) => setCustomCriterionInputs(prev => ({ ...prev, [`standalone-${detailObs.id}`]: e.target.value }))}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter' && !e.shiftKey) {
-                                  e.preventDefault();
-                                  addStandaloneCriterion(detailObs.id);
-                                  setCustomCriterionInputs(prev => ({ ...prev, [`standalone-${detailObs.id}`]: '' }));
-                                } else if (e.key === 'Escape') {
-                                  setCustomCriterionInputs(prev => ({ ...prev, [`standalone-${detailObs.id}`]: '' }));
-                                  (e.target as HTMLTextAreaElement).blur();
-                                }
-                              }}
-                              onFocus={() => setDetailFocusedInput(`crit-standalone-${detailObs.id}`)}
-                              onBlur={() => setTimeout(() => setDetailFocusedInput(prev => prev === `crit-standalone-${detailObs.id}` ? null : prev), 200)}
-                              className="text-sm text-green-900 field-sizing-content min-h-[2rem] resize-none bg-transparent border-0 p-0 focus-visible:ring-0 shadow-none placeholder:text-green-300"
-                            />
-                          </div>
-                          {(customCriterionInputs[`standalone-${detailObs.id}`] || '').trim() && (
-                            <p className="text-xs text-muted-foreground">Enter to add</p>
+                        <div className="space-y-2">
+                          <AddBox
+                            color="green"
+                            placeholder="The solution should..."
+                            value={customCriterionInputs[`standalone-${detailObs.id}`] || ''}
+                            onChange={(v) => setCustomCriterionInputs(prev => ({ ...prev, [`standalone-${detailObs.id}`]: v }))}
+                            onSubmit={() => addStandaloneCriterion(detailObs.id)}
+                            focusKey={`crit-standalone-${detailObs.id}`}
+                            onFocus={() => setDetailFocusedInput(`crit-standalone-${detailObs.id}`)}
+                            onLeave={leaveBox}
+                          />
+                          {detailFocusedInput === `crit-standalone-${detailObs.id}` && (
+                            <p className="text-xs text-muted-foreground">{savingStep ? 'Saving...' : 'Add a harm or opportunity first to get suggestions.'}</p>
                           )}
                         </div>
                       )}
@@ -1598,31 +1661,16 @@ function ProjectContent() {
                                     />
                                   ))}
 
-                                  <div className="space-y-1">
-                                    <div className="px-3 py-2 rounded-md border bg-purple-50 border-purple-100 shadow-[inset_0_0_8px_rgba(168,85,247,0.25)] transition-shadow">
-                                      <Textarea
-                                        placeholder="How might we...?"
-                                        value={customStrategyInputs[crit.id] || ''}
-                                        onChange={(e) => setCustomStrategyInputs(prev => ({ ...prev, [crit.id]: e.target.value }))}
-                                        onKeyDown={(e) => {
-                                          if (e.key === 'Enter' && !e.shiftKey) {
-                                            e.preventDefault();
-                                            addCustomStrategy(crit.id);
-                                            setCustomStrategyInputs(prev => ({ ...prev, [crit.id]: '' }));
-                                          } else if (e.key === 'Escape') {
-                                            setCustomStrategyInputs(prev => ({ ...prev, [crit.id]: '' }));
-                                            (e.target as HTMLTextAreaElement).blur();
-                                          }
-                                        }}
-                                        onFocus={() => { loadStrategySuggestions(crit.id); setDetailFocusedInput(`strat-${crit.id}`); }}
-                                        onBlur={() => setTimeout(() => setDetailFocusedInput(prev => prev === `strat-${crit.id}` ? null : prev), 200)}
-                                        className="text-sm text-purple-900 field-sizing-content min-h-[2rem] resize-none bg-transparent border-0 p-0 focus-visible:ring-0 shadow-none placeholder:text-purple-300"
-                                      />
-                                    </div>
-                                    {(customStrategyInputs[crit.id] || '').trim() && (
-                                      <p className="text-xs text-muted-foreground">Enter to add</p>
-                                    )}
-                                  </div>
+                                  <AddBox
+                                    color="purple"
+                                    placeholder="How might we...?"
+                                    value={customStrategyInputs[crit.id] || ''}
+                                    onChange={(v) => setCustomStrategyInputs(prev => ({ ...prev, [crit.id]: v }))}
+                                    onSubmit={() => addCustomStrategy(crit.id)}
+                                    focusKey={`strat-${crit.id}`}
+                                    onFocus={() => { loadStrategySuggestions(crit.id); setDetailFocusedInput(`strat-${crit.id}`); }}
+                                    onLeave={leaveBox}
+                                  />
 
                                   {/* Suggestion panel — only when input is focused */}
                                   {detailFocusedInput === `strat-${crit.id}` && (
@@ -1643,29 +1691,19 @@ function ProjectContent() {
 
                       {/* Standalone strategy input when no criteria exist */}
                       {allCriteria.length === 0 && (
-                        <div className="space-y-1">
-                          <div className="px-3 py-2 rounded-md border bg-purple-50 border-purple-100 shadow-[inset_0_0_8px_rgba(168,85,247,0.25)] transition-shadow">
-                            <Textarea
-                              placeholder="How might we...?"
-                              value={customStrategyInputs[`standalone-${detailObs.id}`] || ''}
-                              onChange={(e) => setCustomStrategyInputs(prev => ({ ...prev, [`standalone-${detailObs.id}`]: e.target.value }))}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter' && !e.shiftKey) {
-                                  e.preventDefault();
-                                  addStandaloneStrategy(detailObs.id);
-                                  setCustomStrategyInputs(prev => ({ ...prev, [`standalone-${detailObs.id}`]: '' }));
-                                } else if (e.key === 'Escape') {
-                                  setCustomStrategyInputs(prev => ({ ...prev, [`standalone-${detailObs.id}`]: '' }));
-                                  (e.target as HTMLTextAreaElement).blur();
-                                }
-                              }}
-                              onFocus={() => setDetailFocusedInput(`strat-standalone-${detailObs.id}`)}
-                              onBlur={() => setTimeout(() => setDetailFocusedInput(prev => prev === `strat-standalone-${detailObs.id}` ? null : prev), 200)}
-                              className="text-sm text-purple-900 field-sizing-content min-h-[2rem] resize-none bg-transparent border-0 p-0 focus-visible:ring-0 shadow-none placeholder:text-purple-300"
-                            />
-                          </div>
-                          {(customStrategyInputs[`standalone-${detailObs.id}`] || '').trim() && (
-                            <p className="text-xs text-muted-foreground">Enter to add</p>
+                        <div className="space-y-2">
+                          <AddBox
+                            color="purple"
+                            placeholder="How might we...?"
+                            value={customStrategyInputs[`standalone-${detailObs.id}`] || ''}
+                            onChange={(v) => setCustomStrategyInputs(prev => ({ ...prev, [`standalone-${detailObs.id}`]: v }))}
+                            onSubmit={() => addStandaloneStrategy(detailObs.id)}
+                            focusKey={`strat-standalone-${detailObs.id}`}
+                            onFocus={() => setDetailFocusedInput(`strat-standalone-${detailObs.id}`)}
+                            onLeave={leaveBox}
+                          />
+                          {detailFocusedInput === `strat-standalone-${detailObs.id}` && (
+                            <p className="text-xs text-muted-foreground">{savingStep ? 'Saving...' : 'Add a criterion first to get suggestions.'}</p>
                           )}
                         </div>
                       )}
@@ -2033,11 +2071,15 @@ function SortableCard({
                     await addCustomHarm(obs.id);
                     setInlineAdd(null);
                   } else if (e.key === 'Escape') {
+                    setCustomHarmInputs(prev => ({ ...prev, [obs.id]: '' }));
                     setInlineAdd(null);
                   }
                 }}
-                onBlur={() => {
-                  if (!customHarmInputs[obs.id]?.trim()) setInlineAdd(null);
+                onBlur={(e) => {
+                  // Clicking away adds what was typed. Switching windows keeps the draft
+                  if (document.activeElement === e.currentTarget) return;
+                  addCustomHarm(obs.id);
+                  setInlineAdd(null);
                 }}
                 className="text-sm text-orange-900 field-sizing-content min-h-[2rem] resize-none bg-transparent border-0 p-0 focus-visible:ring-0 shadow-none placeholder:text-orange-300"
               />
