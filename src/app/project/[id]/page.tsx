@@ -257,6 +257,16 @@ function ContentBlock({ content, color, onDelete, onSave, suffix, startEditing =
 }
 
 // Stacked block wrapper — shows layered paper effect when count > 1
+// Shows which harm or criterion the items below it belong to
+function LinkLabel({ content, color, blank }: { content: string; color: 'orange' | 'green'; blank: string }) {
+  const colors = color === 'orange' ? 'text-orange-600 border-orange-300' : 'text-green-700 border-green-300';
+  return (
+    <p className={`text-xs font-medium border-l-2 pl-2 ${colors}`} title={content}>
+      <span className="line-clamp-2">{content.trim() || blank}</span>
+    </p>
+  );
+}
+
 function StackedBlock({ count, color, children }: {
   count: number;
   color: 'blue' | 'orange' | 'green' | 'purple';
@@ -1367,15 +1377,13 @@ function ProjectContent() {
 
                   return (
                     <>
-                      {obsHarms.map((harm) => {
+                      {obsHarms.map((harm, i) => {
                         const harmCriteria = getCriteriaForHarm(harm.id);
                         return (
-                          <div key={harm.id} className="space-y-2">
-                            {/* Harm label when multiple harms exist */}
-                            {obsHarms.length > 1 && (
-                              <p className="text-xs text-orange-600 font-medium truncate border-l-2 border-orange-300 pl-2" title={harm.content}>
-                                {harm.content || '(no harm or opportunity yet)'}
-                              </p>
+                          <div key={harm.id} className={`space-y-2 ${i > 0 ? 'pt-3' : ''}`}>
+                            {/* Which harm these criteria belong to. Hidden if the only harm was skipped */}
+                            {(obsHarms.length > 1 || !isBlank(harm)) && (
+                              <LinkLabel content={harm.content} color="orange" blank="(no harm or opportunity yet)" />
                             )}
 
                             {/* Existing criteria for this harm */}
@@ -1474,26 +1482,22 @@ function ProjectContent() {
                   return (
                     <>
                       {/* Existing strategies grouped by harm → criterion */}
-                      {harmsWithCriteria.map((harm) => {
+                      {harmsWithCriteria.map((harm, i) => {
                         const harmCriteria = getCriteriaForHarm(harm.id);
                         return (
-                          <div key={harm.id} className="space-y-2">
+                          <div key={harm.id} className={`space-y-2 ${i > 0 ? 'pt-3' : ''}`}>
                             {/* Harm label when multiple harms have criteria */}
                             {harmsWithCriteria.length > 1 && (
-                              <p className="text-xs text-orange-600 font-medium truncate border-l-2 border-orange-300 pl-2" title={harm.content}>
-                                {harm.content || '(no harm or opportunity yet)'}
-                              </p>
+                              <LinkLabel content={harm.content} color="orange" blank="(no harm or opportunity yet)" />
                             )}
 
-                            {harmCriteria.map((crit) => {
+                            {harmCriteria.map((crit, j) => {
                               const critStrategies = getStrategiesForCriterion(crit.id);
                               return (
-                                <div key={crit.id} className="space-y-2">
-                                  {/* Criterion label when multiple criteria exist */}
-                                  {allCriteria.length > 1 && (
-                                    <p className="text-xs text-muted-foreground truncate" title={crit.content}>
-                                      {crit.content || '(no criterion yet)'}
-                                    </p>
+                                <div key={crit.id} className={`space-y-2 ${j > 0 ? 'pt-3' : ''}`}>
+                                  {/* Which criterion these strategies belong to. Hidden if the only criterion was skipped */}
+                                  {(allCriteria.length > 1 || !isBlank(crit)) && (
+                                    <LinkLabel content={crit.content} color="green" blank="(no criterion yet)" />
                                   )}
 
                                   {critStrategies.map((strat) => (
