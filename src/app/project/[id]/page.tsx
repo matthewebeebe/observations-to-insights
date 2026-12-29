@@ -314,6 +314,37 @@ function ProjectContent() {
   const [detailItem, setDetailItem] = useState<DetailItem | null>(null);
   const [newlyCreatedObsId, setNewlyCreatedObsId] = useState<string | null>(null);
 
+  // The open card is kept in the address (?card=...), so the browser's Back button
+  // closes the card, and refreshing keeps it open
+  const openCard = (id: string) => {
+    const url = `${window.location.pathname}?card=${encodeURIComponent(id)}`;
+    if (new URLSearchParams(window.location.search).has('card')) {
+      window.history.replaceState({ ...window.history.state }, '', url);
+    } else {
+      window.history.pushState({ openedFromBoard: true }, '', url);
+    }
+    setDetailItem({ type: 'observation', id });
+  };
+
+  const closeCard = () => {
+    setDetailItem(null);
+    if (!new URLSearchParams(window.location.search).has('card')) return;
+    if (window.history.state?.openedFromBoard) {
+      window.history.back();
+    } else {
+      window.history.replaceState(null, '', window.location.pathname);
+    }
+  };
+
+  useEffect(() => {
+    const showCardInAddress = () => {
+      const id = new URLSearchParams(window.location.search).get('card');
+      setDetailItem(id ? { type: 'observation', id } : null);
+    };
+    window.addEventListener('popstate', showCardInAddress);
+    return () => window.removeEventListener('popstate', showCardInAddress);
+  }, []);
+
   // Observation coaching state
   const [coachingText, setCoachingText] = useState<string | null>(null);
   const [loadingCoaching, setLoadingCoaching] = useState(false);
@@ -344,6 +375,14 @@ function ProjectContent() {
         setHarms(hrms);
         setCriteria(crits);
         setStrategies(strats);
+
+        // Reopen the card that was open before a refresh
+        const cardId = new URLSearchParams(window.location.search).get('card');
+        if (cardId && obs.some(o => o.id === cardId && !o.archived)) {
+          setDetailItem({ type: 'observation', id: cardId });
+        } else if (cardId) {
+          window.history.replaceState(null, '', window.location.pathname);
+        }
       } catch (error) {
         console.error('Error loading project:', error);
       } finally {
@@ -515,7 +554,7 @@ function ProjectContent() {
         };
         setObservations(prev => [observation, ...prev]);
         setNewlyCreatedObsId(id);
-        setDetailItem({ type: 'observation', id });
+        openCard(id);
       } catch (error) {
         console.error('Error creating observation:', error);
         showError('Failed to create observation', error);
@@ -531,30 +570,15 @@ function ProjectContent() {
       };
       setObservations(prev => [observation, ...prev]);
       setNewlyCreatedObsId(id);
-      setDetailItem({ type: 'observation', id });
+      openCard(id);
     }
   };
 
-  const handleDoneFromDetail = async () => {
-    if (newlyCreatedObsId) {
-      const obs = observations.find(o => o.id === newlyCreatedObsId);
-      if (obs && !isWritten(obs)) {
-        // Delete empty observation on Done
-        if (db) {
-          try { await deleteObservation(newlyCreatedObsId); } catch (e) { console.error('Error deleting empty observation:', e); }
-        }
-        setObservations(prev => prev.filter(o => o.id !== newlyCreatedObsId));
-      }
-    }
-    setNewlyCreatedObsId(null);
-    setDetailFocusedInput(null);
-    cancelCoaching();
-    setDetailItem(null);
-  };
-
-  // Cleanup empty observations when navigating away from a newly created one
+  // Tidy up whenever the open card changes or closes, whether by Done, Archive, Duplicate or Back
   useEffect(() => {
-    if (detailItem && newlyCreatedObsId && detailItem.id !== newlyCreatedObsId) {
+    if (!detailItem) setDetailFocusedInput(null);
+    cancelCoaching();
+    if (newlyCreatedObsId && detailItem?.id !== newlyCreatedObsId) {
       const obs = observations.find(o => o.id === newlyCreatedObsId);
       if (obs && !isWritten(obs)) {
         if (db) {
@@ -908,7 +932,7 @@ function ProjectContent() {
 
   const handleArchiveObservation = async (obsId: string) => {
     setObservations(prev => prev.map(o => o.id === obsId ? { ...o, archived: true } : o));
-    setDetailItem(null);
+    closeCard();
     setToastMessage('Insight archived');
     setTimeout(() => setToastMessage(null), 3000);
     if (db) {
@@ -1195,8 +1219,7 @@ function ProjectContent() {
                     onClick={async () => {
                       const id = await handleAddObservationFromBranch(detailObs.id, detailObs.content);
                       if (id) {
-                        setNewlyCreatedObsId(null);
-                        setDetailItem({ type: 'observation', id });
+                        openCard(id);
                       }
                     }}
                     className="gap-1 text-muted-foreground"
@@ -1214,7 +1237,7 @@ function ProjectContent() {
                   <Button
                     variant="default"
                     size="sm"
-                    onClick={() => handleDoneFromDetail()}
+                    onClick={closeCard}
                   >
                     Done
                   </Button>
@@ -1747,7 +1770,7 @@ function ProjectContent() {
                       getStrategiesForCriterion={getStrategiesForCriterion}
                       inlineAdd={inlineAdd}
                       setInlineAdd={setInlineAdd}
-                      setDetailItem={setDetailItem}
+                      openCard={openCard}
                       handleAddObservationFromBranch={handleAddObservationFromBranch}
                       customHarmInputs={customHarmInputs}
                       setCustomHarmInputs={setCustomHarmInputs}
@@ -1774,7 +1797,7 @@ function SortableCard({
   getStrategiesForCriterion,
   inlineAdd,
   setInlineAdd,
-  setDetailItem,
+  openCard,
   handleAddObservationFromBranch,
   customHarmInputs,
   setCustomHarmInputs,
@@ -1786,7 +1809,7 @@ function SortableCard({
   getStrategiesForCriterion: (criterionId: string) => Strategy[];
   inlineAdd: { parentId: string; type: 'harm' | 'criterion' | 'strategy' } | null;
   setInlineAdd: (v: { parentId: string; type: 'harm' | 'criterion' | 'strategy' } | null) => void;
-  setDetailItem: (v: DetailItem | null) => void;
+  openCard: (id: string) => void;
   handleAddObservationFromBranch: (sourceObsId: string, content: string) => Promise<string | null>;
   customHarmInputs: Record<string, string>;
   setCustomHarmInputs: React.Dispatch<React.SetStateAction<Record<string, string>>>;
@@ -1808,7 +1831,7 @@ function SortableCard({
     zIndex: isDragging ? 50 : undefined,
   };
 
-  const openDetail = () => setDetailItem({ type: 'observation', id: obs.id });
+  const openDetail = () => openCard(obs.id);
 
   // Clicking anywhere on the card opens it, except its own buttons and inputs,
   // or when the click ends a text selection
@@ -1952,7 +1975,7 @@ function SortableCard({
                       const isActive = inlineAdd?.parentId === obs.id && inlineAdd?.type === 'harm';
                       setInlineAdd(isActive ? null : { parentId: obs.id, type: 'harm' });
                     } else {
-                      setDetailItem({ type: 'observation', id: obs.id });
+                      openCard(obs.id);
                     }
                   }}
                   className="flex-1 flex items-center justify-center gap-1 py-2 rounded-md border border-dashed border-border text-muted-foreground hover:text-foreground hover:border-foreground/20 transition-colors text-xs"
