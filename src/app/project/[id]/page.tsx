@@ -32,7 +32,7 @@ import {
   updateStrategy,
   deleteStrategy,
 } from '@/lib/firestore';
-import { defaultPrompts, getPrompts } from '@/lib/prompts';
+import { defaultPrompts, getPrompts, type Prompts } from '@/lib/prompts';
 import { MAX_PROJECT_CONTEXT_LENGTH } from '@/lib/suggestion-prompt';
 import { parseCoaching, type Coaching } from '@/lib/coaching';
 import { parseStrategyLine } from '@/lib/strategy-approach';
@@ -69,8 +69,8 @@ function orderOf(obs: Observation): number {
 
 // API call to generate suggestions
 async function fetchSuggestions(
-  type: 'harms' | 'criteria' | 'strategies' | 'observationCoaching' | 'insightTitle',
-  context: { observations?: string; observation?: string; harm?: string; criterion?: string; projectContext?: string; exclude?: string[] }
+  type: keyof Prompts,
+  context: { observations?: string; observation?: string; harm?: string; criterion?: string; strategy?: string; projectContext?: string; exclude?: string[] }
 ): Promise<string[]> {
   // Customized prompts only take effect for the app owner; the server ignores anyone else's
   const custom = getPrompts()[type];
@@ -87,6 +87,15 @@ async function fetchSuggestions(
 }
 
 // X icon component
+// Speech bubble
+function FeedbackIcon() {
+  return (
+    <svg xmlns="http://www.w3.org/2000/svg" width={12} height={12} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+    </svg>
+  );
+}
+
 function XIcon({ size = 16 }: { size?: number }) {
   return (
     <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -162,9 +171,10 @@ function ColumnHeader({ label, color }: { label: string; color: 'blue' | 'orange
 }
 
 // Content block with colored background, optional delete, and click-to-edit
-function ContentBlock({ content, color, onDelete, onSave, suffix, startEditing = false, placeholder }: {
+function ContentBlock({ content, color, onDelete, onSave, onFeedback, suffix, startEditing = false, placeholder }: {
   content: string;
   color: 'blue' | 'orange' | 'green' | 'purple';
+  onFeedback?: () => void;
   onDelete?: () => void;
   onSave?: (content: string) => void;
   suffix?: React.ReactNode;
@@ -245,13 +255,28 @@ function ContentBlock({ content, color, onDelete, onSave, suffix, startEditing =
           {content}
           {suffix}
         </p>
-        {onDelete && (
-          <button
-            onClick={onDelete}
-            className={`opacity-0 group-hover/block:opacity-100 transition-opacity ${deleteColors[color]} shrink-0`}
-          >
-            <XIcon size={12} />
-          </button>
+        {(onFeedback || onDelete) && (
+          <div className="flex shrink-0 gap-1.5 pt-0.5">
+            {onDelete && (
+              <button
+                onClick={onDelete}
+                aria-label="Delete"
+                className={`opacity-0 group-hover/block:opacity-100 focus-visible:opacity-100 transition-opacity ${deleteColors[color]}`}
+              >
+                <XIcon size={12} />
+              </button>
+            )}
+            {onFeedback && (
+              <button
+                onClick={onFeedback}
+                aria-label="Get feedback"
+                title="Get feedback"
+                className={`opacity-60 hover:opacity-100 transition-opacity ${deleteColors[color]}`}
+              >
+                <FeedbackIcon />
+              </button>
+            )}
+          </div>
         )}
       </div>
     </div>
@@ -423,6 +448,63 @@ function CoachingArea({ children }: { children: React.ReactNode }) {
   return (
     <div className="bg-amber-50/60 rounded-md px-3 py-2 text-sm">
       {children}
+    </div>
+  );
+}
+
+function FeedbackPanel({ text, loading, failed, onHide }: { text?: string; loading: boolean; failed: boolean; onHide: () => void }) {
+  return (
+    <CoachingArea>
+      <div className="space-y-2">
+        {loading ? (
+          <p className="text-xs text-muted-foreground animate-pulse">Thinking...</p>
+        ) : (
+          <p className="text-xs text-amber-800">{failed ? "Couldn't get feedback right now." : text}</p>
+        )}
+        <button
+          onClick={onHide}
+          className="text-xs text-muted-foreground/60 hover:text-muted-foreground transition-colors"
+        >
+          Hide
+        </button>
+      </div>
+    </CoachingArea>
+  );
+}
+
+// A harm, criterion or strategy with feedback on request. Feedback is remembered until the
+// item, or what it builds on, is reworded.
+function BlockWithFeedback({ feedbackType, feedbackContext, ...block }: React.ComponentProps<typeof ContentBlock> & {
+  feedbackType: 'harmFeedback' | 'criterionFeedback' | 'strategyFeedback';
+  feedbackContext: { observation?: string; harm?: string; criterion?: string; strategy?: string };
+}) {
+  const [feedback, setFeedback] = useState<{ basis: string; loading: boolean; failed: boolean; text?: string } | null>(null);
+  const [open, setOpen] = useState(false);
+  const basis = JSON.stringify(feedbackContext);
+  const current = feedback?.basis === basis ? feedback : null;
+
+  const show = async () => {
+    if (open && current) { setOpen(false); return; }
+    setOpen(true);
+    if (current && !current.failed) return;
+    setFeedback({ basis, loading: true, failed: false });
+    // Ignores the answer if the wording has changed and newer feedback was asked for
+    const finish = (result: { failed: boolean; text?: string }) =>
+      setFeedback(prev => (prev?.basis === basis ? { basis, loading: false, ...result } : prev));
+    try {
+      finish({ failed: false, text: (await fetchSuggestions(feedbackType, feedbackContext)).join(' ') });
+    } catch (error) {
+      console.error('Error fetching feedback:', error);
+      finish({ failed: true });
+    }
+  };
+
+  return (
+    <div className="space-y-2">
+      <ContentBlock {...block} onFeedback={show} />
+      {open && current && (
+        <FeedbackPanel text={current.text} loading={current.loading} failed={current.failed} onHide={() => setOpen(false)} />
+      )}
     </div>
   );
 }
@@ -1499,28 +1581,13 @@ function ProjectContent() {
                   placeholder="What did you see?"
                 />
                 {coachingOpen ? (
-                  <CoachingArea>
-                    <div className="space-y-2">
-                      {loadingCoaching ? (
-                        <p className="text-xs text-muted-foreground animate-pulse">Thinking...</p>
-                      ) : coachingFailed ? (
-                        <p className="text-xs text-amber-800">Couldn&apos;t get feedback right now.</p>
-                      ) : (
-                        <p className="text-xs text-amber-800">{coaching?.text}</p>
-                      )}
-                      <button
-                        onClick={() => setCoachingOpen(false)}
-                        className="text-xs text-muted-foreground/60 hover:text-muted-foreground transition-colors"
-                      >
-                        Hide
-                      </button>
-                    </div>
-                  </CoachingArea>
+                  <FeedbackPanel text={coaching?.text} loading={loadingCoaching} failed={coachingFailed} onHide={() => setCoachingOpen(false)} />
                 ) : detailObs.content.trim() && (
                   <button
                     onClick={() => showCoaching(detailObs.content)}
-                    className="text-xs text-muted-foreground/60 hover:text-muted-foreground transition-colors"
+                    className="flex items-center gap-1.5 text-xs text-muted-foreground/60 hover:text-muted-foreground transition-colors"
                   >
+                    <FeedbackIcon />
                     Get feedback
                   </button>
                 )}
@@ -1532,8 +1599,10 @@ function ProjectContent() {
 
                 {/* All existing harms */}
                 {getHarmsForObservation(detailObs.id).filter(h => !isBlank(h)).map((harm) => (
-                  <ContentBlock
+                  <BlockWithFeedback
                     key={harm.id}
+                    feedbackType="harmFeedback"
+                    feedbackContext={{ observation: detailObs.content, harm: harm.content }}
                     content={harm.content}
                     color="orange"
                     onDelete={() => handleDeleteHarm(harm.id)}
@@ -1585,8 +1654,10 @@ function ProjectContent() {
 
                             {/* Existing criteria for this harm */}
                             {harmCriteria.filter(c => !isBlank(c)).map((crit) => (
-                              <ContentBlock
+                              <BlockWithFeedback
                                 key={crit.id}
+                                feedbackType="criterionFeedback"
+                                feedbackContext={{ harm: harm.content, criterion: crit.content }}
                                 content={crit.content}
                                 color="green"
                                 onDelete={() => handleDeleteCriterion(crit.id)}
@@ -1673,8 +1744,10 @@ function ProjectContent() {
                                   )}
 
                                   {critStrategies.map((strat) => (
-                                    <ContentBlock
+                                    <BlockWithFeedback
                                       key={strat.id}
+                                      feedbackType="strategyFeedback"
+                                      feedbackContext={{ harm: harm.content, criterion: crit.content, strategy: strat.content }}
                                       content={strat.content}
                                       color="purple"
                                       onDelete={() => handleDeleteStrategy(strat.id)}
