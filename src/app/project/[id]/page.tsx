@@ -34,6 +34,7 @@ import {
 } from '@/lib/firestore';
 import { defaultPrompts, getPrompts, type Prompts } from '@/lib/prompts';
 import { MAX_PROJECT_CONTEXT_LENGTH } from '@/lib/suggestion-prompt';
+import { describeItems, parseNotes, type FeedbackItem, type FeedbackNote } from '@/lib/column-feedback';
 import { parseCoaching, type Coaching } from '@/lib/coaching';
 import { parseStrategyLine } from '@/lib/strategy-approach';
 import { useSuggestions, VISIBLE_SUGGESTIONS, type SuggestionList } from '@/lib/use-suggestions';
@@ -70,7 +71,7 @@ function orderOf(obs: Observation): number {
 // API call to generate suggestions
 async function fetchSuggestions(
   type: keyof Prompts,
-  context: { observations?: string; observation?: string; harm?: string; criterion?: string; strategy?: string; projectContext?: string; exclude?: string[] }
+  context: { observations?: string; observation?: string; harm?: string; criterion?: string; items?: string; projectContext?: string; exclude?: string[] }
 ): Promise<string[]> {
   // Customized prompts only take effect for the app owner; the server ignores anyone else's
   const custom = getPrompts()[type];
@@ -171,10 +172,9 @@ function ColumnHeader({ label, color }: { label: string; color: 'blue' | 'orange
 }
 
 // Content block with colored background, optional delete, and click-to-edit
-function ContentBlock({ content, color, onDelete, onSave, onFeedback, suffix, startEditing = false, placeholder }: {
+function ContentBlock({ content, color, onDelete, onSave, suffix, startEditing = false, placeholder }: {
   content: string;
   color: 'blue' | 'orange' | 'green' | 'purple';
-  onFeedback?: () => void;
   onDelete?: () => void;
   onSave?: (content: string) => void;
   suffix?: React.ReactNode;
@@ -255,28 +255,14 @@ function ContentBlock({ content, color, onDelete, onSave, onFeedback, suffix, st
           {content}
           {suffix}
         </p>
-        {(onFeedback || onDelete) && (
-          <div className="flex shrink-0 gap-1.5 pt-0.5">
-            {onDelete && (
-              <button
-                onClick={onDelete}
-                aria-label="Delete"
-                className={`opacity-0 group-hover/block:opacity-100 focus-visible:opacity-100 transition-opacity ${deleteColors[color]}`}
-              >
-                <XIcon size={12} />
-              </button>
-            )}
-            {onFeedback && (
-              <button
-                onClick={onFeedback}
-                aria-label="Get feedback"
-                title="Get feedback"
-                className={`opacity-60 hover:opacity-100 transition-opacity ${deleteColors[color]}`}
-              >
-                <FeedbackIcon />
-              </button>
-            )}
-          </div>
+        {onDelete && (
+          <button
+            onClick={onDelete}
+            aria-label="Delete"
+            className={`opacity-0 group-hover/block:opacity-100 focus-visible:opacity-100 transition-opacity ${deleteColors[color]} shrink-0`}
+          >
+            <XIcon size={12} />
+          </button>
         )}
       </div>
     </div>
@@ -452,61 +438,87 @@ function CoachingArea({ children }: { children: React.ReactNode }) {
   );
 }
 
-function FeedbackPanel({ text, loading, failed, onHide }: { text?: string; loading: boolean; failed: boolean; onHide: () => void }) {
+const quietLink = 'text-xs text-muted-foreground/60 hover:text-muted-foreground transition-colors';
+
+function FeedbackLink({ onClick }: { onClick: () => void }) {
+  return (
+    <button onClick={onClick} className={`flex items-center gap-1.5 ${quietLink}`}>
+      <FeedbackIcon />
+      Get feedback
+    </button>
+  );
+}
+
+function FeedbackPanel({ notes, loading, failed, onHide, onRefresh }: {
+  notes: FeedbackNote[];
+  loading: boolean;
+  failed: boolean;
+  onHide: () => void;
+  onRefresh?: () => void;
+}) {
   return (
     <CoachingArea>
-      <div className="space-y-2">
+      <div className="space-y-2 text-xs text-amber-800">
         {loading ? (
-          <p className="text-xs text-muted-foreground animate-pulse">Thinking...</p>
-        ) : (
-          <p className="text-xs text-amber-800">{failed ? "Couldn't get feedback right now." : text}</p>
-        )}
-        <button
-          onClick={onHide}
-          className="text-xs text-muted-foreground/60 hover:text-muted-foreground transition-colors"
-        >
-          Hide
-        </button>
+          <p className="text-muted-foreground animate-pulse">Thinking...</p>
+        ) : failed ? (
+          <p>Couldn&apos;t get feedback right now.</p>
+        ) : notes.map((note, i) => (
+          <div key={i}>
+            {note.about && <p className="truncate font-medium" title={note.about}>{note.about}</p>}
+            <p>{note.text}</p>
+          </div>
+        ))}
+        <div className="flex gap-3">
+          <button onClick={onHide} className={quietLink}>Hide</button>
+          {!loading && onRefresh && <button onClick={onRefresh} className={quietLink}>↻ {failed ? 'try again' : 'new feedback'}</button>}
+        </div>
       </div>
     </CoachingArea>
   );
 }
 
-// A harm, criterion or strategy with feedback on request. Feedback is remembered until the
-// item, or what it builds on, is reworded.
-function BlockWithFeedback({ feedbackType, feedbackContext, ...block }: React.ComponentProps<typeof ContentBlock> & {
-  feedbackType: 'harmFeedback' | 'criterionFeedback' | 'strategyFeedback';
-  feedbackContext: { observation?: string; harm?: string; criterion?: string; strategy?: string };
+// Feedback on everything in a column, on request. It stays up while the items are being
+// reworked, so that no note is lost halfway, and offers a fresh look once something changed.
+function ColumnFeedback({ type, observation, items }: {
+  type: 'harmFeedback' | 'criterionFeedback' | 'strategyFeedback';
+  observation?: string;
+  items: FeedbackItem[];
 }) {
-  const [feedback, setFeedback] = useState<{ basis: string; loading: boolean; failed: boolean; text?: string } | null>(null);
+  const [feedback, setFeedback] = useState<{ basis: string; loading: boolean; failed: boolean; notes: FeedbackNote[] } | null>(null);
   const [open, setOpen] = useState(false);
-  const basis = JSON.stringify(feedbackContext);
-  const current = feedback?.basis === basis ? feedback : null;
+  const described = describeItems(items);
+  const basis = `${observation ?? ''}\n${described}`;
+  const outdated = feedback?.basis !== basis;
 
-  const show = async () => {
-    if (open && current) { setOpen(false); return; }
+  const load = async () => {
     setOpen(true);
-    if (current && !current.failed) return;
-    setFeedback({ basis, loading: true, failed: false });
-    // Ignores the answer if the wording has changed and newer feedback was asked for
-    const finish = (result: { failed: boolean; text?: string }) =>
+    setFeedback({ basis, loading: true, failed: false, notes: [] });
+    // Ignores the answer if newer feedback was asked for in the meantime
+    const finish = (result: { failed: boolean; notes: FeedbackNote[] }) =>
       setFeedback(prev => (prev?.basis === basis ? { basis, loading: false, ...result } : prev));
     try {
-      finish({ failed: false, text: (await fetchSuggestions(feedbackType, feedbackContext)).join(' ') });
+      const lines = await fetchSuggestions(type, { observation, items: described });
+      finish({ failed: false, notes: parseNotes(lines, items) });
     } catch (error) {
       console.error('Error fetching feedback:', error);
-      finish({ failed: true });
+      finish({ failed: true, notes: [] });
     }
   };
 
-  return (
-    <div className="space-y-2">
-      <ContentBlock {...block} onFeedback={show} />
-      {open && current && (
-        <FeedbackPanel text={current.text} loading={current.loading} failed={current.failed} onHide={() => setOpen(false)} />
-      )}
-    </div>
-  );
+  if (open && feedback) {
+    return (
+      <FeedbackPanel
+        notes={feedback.notes}
+        loading={feedback.loading}
+        failed={feedback.failed}
+        onHide={() => setOpen(false)}
+        onRefresh={(outdated || feedback.failed) && items.length > 0 ? load : undefined}
+      />
+    );
+  }
+  if (items.length === 0) return null;
+  return <FeedbackLink onClick={() => (feedback && !outdated && !feedback.failed ? setOpen(true) : load())} />;
 }
 
 function ProjectContent() {
@@ -1581,15 +1593,9 @@ function ProjectContent() {
                   placeholder="What did you see?"
                 />
                 {coachingOpen ? (
-                  <FeedbackPanel text={coaching?.text} loading={loadingCoaching} failed={coachingFailed} onHide={() => setCoachingOpen(false)} />
+                  <FeedbackPanel notes={coaching ? [{ text: coaching.text }] : []} loading={loadingCoaching} failed={coachingFailed} onHide={() => setCoachingOpen(false)} />
                 ) : detailObs.content.trim() && (
-                  <button
-                    onClick={() => showCoaching(detailObs.content)}
-                    className="flex items-center gap-1.5 text-xs text-muted-foreground/60 hover:text-muted-foreground transition-colors"
-                  >
-                    <FeedbackIcon />
-                    Get feedback
-                  </button>
+                  <FeedbackLink onClick={() => showCoaching(detailObs.content)} />
                 )}
               </div>
 
@@ -1599,10 +1605,8 @@ function ProjectContent() {
 
                 {/* All existing harms */}
                 {getHarmsForObservation(detailObs.id).filter(h => !isBlank(h)).map((harm) => (
-                  <BlockWithFeedback
+                  <ContentBlock
                     key={harm.id}
-                    feedbackType="harmFeedback"
-                    feedbackContext={{ observation: detailObs.content, harm: harm.content }}
                     content={harm.content}
                     color="orange"
                     onDelete={() => handleDeleteHarm(harm.id)}
@@ -1633,6 +1637,13 @@ function ProjectContent() {
                     />
                   </CoachingArea>
                 )}
+
+                <ColumnFeedback
+                  key={`harms-${detailObs.id}`}
+                  type="harmFeedback"
+                  observation={detailObs.content}
+                  items={getHarmsForObservation(detailObs.id).filter(h => !isBlank(h)).map(h => ({ text: h.content }))}
+                />
               </div>
 
               {/* Column 3: Solution Criteria (green) — grouped by harm */}
@@ -1654,10 +1665,8 @@ function ProjectContent() {
 
                             {/* Existing criteria for this harm */}
                             {harmCriteria.filter(c => !isBlank(c)).map((crit) => (
-                              <BlockWithFeedback
+                              <ContentBlock
                                 key={crit.id}
-                                feedbackType="criterionFeedback"
-                                feedbackContext={{ harm: harm.content, criterion: crit.content }}
                                 content={crit.content}
                                 color="green"
                                 onDelete={() => handleDeleteCriterion(crit.id)}
@@ -1712,6 +1721,14 @@ function ProjectContent() {
                     </>
                   );
                 })()}
+
+                <ColumnFeedback
+                  key={`criteria-${detailObs.id}`}
+                  type="criterionFeedback"
+                  items={getHarmsForObservation(detailObs.id).flatMap(h =>
+                    getCriteriaForHarm(h.id).filter(c => !isBlank(c)).map(c => ({ text: c.content, harm: h.content }))
+                  )}
+                />
               </div>
 
               {/* Column 4: Strategies (purple) — grouped by harm → criterion */}
@@ -1744,10 +1761,8 @@ function ProjectContent() {
                                   )}
 
                                   {critStrategies.map((strat) => (
-                                    <BlockWithFeedback
+                                    <ContentBlock
                                       key={strat.id}
-                                      feedbackType="strategyFeedback"
-                                      feedbackContext={{ harm: harm.content, criterion: crit.content, strategy: strat.content }}
                                       content={strat.content}
                                       color="purple"
                                       onDelete={() => handleDeleteStrategy(strat.id)}
@@ -1807,6 +1822,16 @@ function ProjectContent() {
                     </>
                   );
                 })()}
+
+                <ColumnFeedback
+                  key={`strategies-${detailObs.id}`}
+                  type="strategyFeedback"
+                  items={getHarmsForObservation(detailObs.id).flatMap(h =>
+                    getCriteriaForHarm(h.id).flatMap(c =>
+                      getStrategiesForCriterion(c.id).map(s => ({ text: s.content, harm: h.content, criterion: c.content }))
+                    )
+                  )}
+                />
               </div>
 
             </div>

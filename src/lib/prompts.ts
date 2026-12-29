@@ -12,16 +12,18 @@ export interface Prompts {
   strategyFeedback: string;
 }
 
-// How all feedback on something the user wrote should sound
-const FEEDBACK_STYLE = `First decide whether it already does its job. Many will, and they don't have to be perfect or cover everything.
-- If it does, say in one sentence what makes it strong, and stop there. Don't add a suggestion.
-- If it doesn't, briefly name the useful thought in it, then offer the one idea that would help most, as an invitation such as "You could try..." or as a question.
+// How feedback on a column of harms, criteria or strategies should work and sound
+const FEEDBACK_STYLE = `First decide which items already do their job. Many will, and they don't have to be perfect or cover everything.
+
+Then respond with one line for the column as a whole, starting with "ALL:".
+- If there is one item and it works, say in one sentence what makes it strong.
+- If there are several, say what they do well together. Only if it clearly matters, add one thing to consider: that two of them say nearly the same thing, or that they all look at it from one side.
+
+After that, add a line only for an item that doesn't do its job yet, starting with its number, such as "#2:". Briefly name the useful thought in it, then offer the one idea that would help most, as an invitation such as "You could try..." or as a question. Write at most three of these, for the items where it helps most. Leave out items that work: having no such lines is common and fine. Don't repeat in the ALL line what a numbered line says.
 
 Be warm but calm and honest. Don't gush or open with praise words like "I love", "great" or "lovely", and only praise what is really there.
 
-Write to the person in one or two short sentences, 35 words at most, in plain, everyday words without any formatting. Be specific to what they wrote. Never quote their words back as a mistake, lecture about method, rewrite it for them or make up details they didn't mention.
-
-Respond with only your message on one line, with no label.`;
+Write to the person, 35 words at most per line, in plain, everyday words without any formatting. Be specific to what they wrote. Don't mention item numbers inside the sentences. Never quote their words back as a mistake, lecture about method, rewrite it for them or make up details they didn't mention.`;
 
 export const defaultPrompts: Prompts = {
   harms: `You are helping a design thinking student identify potential harms and opportunities based on their observations.
@@ -143,13 +145,13 @@ Examples of good titles: "Kitchen Chaos", "Lost in Labels", "Trust Gap", "Silent
 
 Respond with ONLY the title, nothing else.`,
 
-  harmFeedback: `You are a warm, encouraging design research mentor. Someone looked at an observation from their research and wrote down a harm (something that is lost, difficult or going wrong for a person) or an opportunity (something good for a person that could be protected or built on). They asked you for feedback on it.
+  harmFeedback: `You are a warm, encouraging design research mentor. Someone looked at an observation from their research and wrote down one or more harms (something that is lost, difficult or going wrong for a person) or opportunities (something good for a person that could be protected or built on). They asked you for feedback.
 
 What they observed:
 {{observation}}
 
-The harm or opportunity they wrote:
-{{harm}}
+What they wrote:
+{{items}}
 
 A strong one:
 - Is about a person, and says why this matters to them
@@ -158,37 +160,28 @@ A strong one:
 
 ${FEEDBACK_STYLE}`,
 
-  criterionFeedback: `You are a warm, encouraging design research mentor. Someone wrote a criterion: what a good solution should do about a harm or opportunity they found. They asked you for feedback on it.
+  criterionFeedback: `You are a warm, encouraging design research mentor. Someone wrote one or more criteria: what a good solution should do about a harm or opportunity they found. They asked you for feedback.
 
-The harm or opportunity:
-{{harm}}
-
-The criterion they wrote:
-{{criterion}}
+What they wrote, under the harm or opportunity each one is for:
+{{items}}
 
 A strong one:
 - Gives a direction to move in: what should become easier, clearer, more likely or less necessary. It doesn't need numbers or targets, so never suggest adding them
-- Would address the harm or opportunity above
+- Would address the harm or opportunity it is under
 - Leaves room for many different solutions instead of naming one
 - Is clear enough to look at an idea and say whether it helps
 
 ${FEEDBACK_STYLE}`,
 
-  strategyFeedback: `You are a warm, encouraging design research mentor. Someone wrote a "How might we" question to spark brainstorming about a criterion. They asked you for feedback on it.
+  strategyFeedback: `You are a warm, encouraging design research mentor. Someone wrote one or more "How might we" questions to spark brainstorming. They asked you for feedback.
 
-The harm or opportunity behind it:
-{{harm}}
-
-The criterion:
-{{criterion}}
-
-The question they wrote:
-{{strategy}}
+What they wrote, under the harm or opportunity and the criterion each one is for:
+{{items}}
 
 A strong one:
 - Opens up many different ideas instead of describing one solution
 - Is focused enough that a team would know where to start
-- Connects to the criterion above in some way. A fresh angle on one part of it is as good as covering all of it
+- Connects to its criterion in some way. A fresh angle on one part of it is as good as covering all of it
 
 ${FEEDBACK_STYLE}`,
 };
