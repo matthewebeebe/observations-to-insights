@@ -34,6 +34,7 @@ import {
 } from '@/lib/firestore';
 import { defaultPrompts, getPrompts } from '@/lib/prompts';
 import { MAX_PROJECT_CONTEXT_LENGTH } from '@/lib/suggestion-prompt';
+import { parseCoaching, type Coaching } from '@/lib/coaching';
 import { parseStrategyLine } from '@/lib/strategy-approach';
 import { useSuggestions, VISIBLE_SUGGESTIONS, type SuggestionList } from '@/lib/use-suggestions';
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
@@ -483,8 +484,10 @@ function ProjectContent() {
   }, []);
 
   // Observation coaching state
-  const [coachingText, setCoachingText] = useState<string | null>(null);
+  const [coaching, setCoaching] = useState<Coaching | null>(null);
+  const [coachingOpen, setCoachingOpen] = useState(false);
   const [loadingCoaching, setLoadingCoaching] = useState(false);
+  const [coachingFailed, setCoachingFailed] = useState(false);
   const coachingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Load project data on mount
@@ -586,48 +589,52 @@ function ProjectContent() {
       coachingAbortRef.current.abort();
       coachingAbortRef.current = null;
     }
-    setCoachingText(null);
+    setCoaching(null);
+    setCoachingOpen(false);
+    setCoachingFailed(false);
     setLoadingCoaching(false);
   }, []);
 
-  const handleObservationCoaching = useCallback((text: string) => {
-    setCoachingText(null);
+  const loadCoaching = async (text: string) => {
+    const abortController = new AbortController();
+    coachingAbortRef.current = abortController;
+    setCoachingFailed(false);
+    setLoadingCoaching(true);
+    try {
+      const result = parseCoaching(await fetchSuggestions('observationCoaching', { observation: text.trim() }));
+      if (abortController.signal.aborted) return;
+      setCoaching(result);
+      // Only speak up unasked when the observation is really off
+      if (result.level === 'rethink') setCoachingOpen(true);
+    } catch (error) {
+      if (abortController.signal.aborted) return;
+      console.error('Error fetching coaching:', error);
+      setCoachingFailed(true);
+    } finally {
+      if (!abortController.signal.aborted) setLoadingCoaching(false);
+    }
+  };
 
+  // Checks quietly after an observation is saved
+  const handleObservationCoaching = (text: string) => {
+    cancelCoaching();
+    if (text.trim().length < 10) return;
+    coachingTimerRef.current = setTimeout(() => {
+      coachingTimerRef.current = null;
+      loadCoaching(text);
+    }, 800);
+  };
+
+  // Someone asked: show what's ready, wait for what's on its way, or fetch it now
+  const showCoaching = (text: string) => {
+    setCoachingOpen(true);
+    if (coaching || loadingCoaching) return;
     if (coachingTimerRef.current) {
       clearTimeout(coachingTimerRef.current);
+      coachingTimerRef.current = null;
     }
-    if (coachingAbortRef.current) {
-      coachingAbortRef.current.abort();
-    }
-
-    if (!text.trim() || text.trim().length < 10) {
-      setLoadingCoaching(false);
-      return;
-    }
-
-    coachingTimerRef.current = setTimeout(async () => {
-      const abortController = new AbortController();
-      coachingAbortRef.current = abortController;
-      setLoadingCoaching(true);
-      try {
-        const results = await fetchSuggestions('observationCoaching', { observation: text.trim() });
-        if (abortController.signal.aborted) return;
-        const coaching = results[0] || '';
-        if (coaching && coaching !== 'GOOD') {
-          setCoachingText(coaching);
-        } else {
-          setCoachingText(null);
-        }
-      } catch (error) {
-        if (abortController.signal.aborted) return;
-        console.error('Error fetching coaching:', error);
-      } finally {
-        if (!abortController.signal.aborted) {
-          setLoadingCoaching(false);
-        }
-      }
-    }, 2000);
-  }, []);
+    loadCoaching(text);
+  };
 
   // Cleanup coaching timer
   useEffect(() => {
@@ -1491,14 +1498,31 @@ function ProjectContent() {
                   startEditing={!!newlyCreatedObsId && newlyCreatedObsId === detailObs.id && !detailObs.content}
                   placeholder="What did you see?"
                 />
-                {(coachingText || loadingCoaching) && (
+                {coachingOpen ? (
                   <CoachingArea>
-                    {loadingCoaching ? (
-                      <p className="text-xs text-muted-foreground animate-pulse">Thinking...</p>
-                    ) : coachingText ? (
-                      <p className="text-xs text-amber-800">{coachingText}</p>
-                    ) : null}
+                    <div className="space-y-2">
+                      {loadingCoaching ? (
+                        <p className="text-xs text-muted-foreground animate-pulse">Thinking...</p>
+                      ) : coachingFailed ? (
+                        <p className="text-xs text-amber-800">Couldn&apos;t get feedback right now.</p>
+                      ) : (
+                        <p className="text-xs text-amber-800">{coaching?.text}</p>
+                      )}
+                      <button
+                        onClick={() => setCoachingOpen(false)}
+                        className="text-xs text-muted-foreground/60 hover:text-muted-foreground transition-colors"
+                      >
+                        Hide
+                      </button>
+                    </div>
                   </CoachingArea>
+                ) : detailObs.content.trim() && (
+                  <button
+                    onClick={() => showCoaching(detailObs.content)}
+                    className="text-xs text-muted-foreground/60 hover:text-muted-foreground transition-colors"
+                  >
+                    Get feedback
+                  </button>
                 )}
               </div>
 

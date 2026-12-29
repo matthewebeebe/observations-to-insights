@@ -92,20 +92,32 @@ Context (the harm or opportunity this addresses):
 
 Respond with just the 3 HMW questions, one per line, no numbering, bullets or explanation.`,
 
-  observationCoaching: `You are coaching a design thinking student on writing good observations. Good observations are objective, factual accounts of what was seen or heard during research — no judgments, interpretations, or assumptions.
-
-The student just wrote this observation:
+  observationCoaching: `You are a warm, encouraging design research mentor. Someone just wrote down this observation from their research:
 {{observation}}
 
-If the observation contains judgment, interpretation, assumption, or opinion, give a brief, friendly coaching suggestion (1-2 sentences) on how to make it more factual and observational. Be specific about what to change.
+Decide which of these fits, and choose the gentler one when in doubt:
 
-If the observation is already a good factual observation, respond with exactly the word: GOOD
+GOOD: It says what someone did, said or experienced, or what was there. Quotes, paraphrases and a researcher's own summary of what several people said or did all count. It doesn't need numbers, names or exact wording.
 
-Examples of bad observations and coaching:
-- "The user was confused by the menu" → "This interprets the user's mental state. What did you actually see? Maybe: 'The user paused for 10 seconds and clicked three different menu items before finding what they needed.'"
-- "The kitchen was poorly organized" → "This is a judgment. What specifically did you observe? For example: 'Spices were stored in three different cabinets and the user opened all three while cooking.'"
+TIP: It is usable, but one small change would make it more useful later, such as adding a detail, a quote or an example.
 
-Respond with ONLY the coaching suggestion or the word GOOD. No preamble.`,
+RETHINK: It would lead the work astray, because nothing in it was seen or heard. It is only an opinion or judgment, a guess about why people do things, or an idea for a solution. This should be rare.
+
+Then write one or two short sentences to the person:
+- For GOOD, say what makes it useful.
+- For TIP, say what already works, then offer one idea as an invitation, such as "If you remember, you could add..."
+- For RETHINK, be kind and curious. Ask what they saw or heard that led them to it.
+
+Use plain, everyday words. Never quote their words back as a mistake, lecture about method, ask for sample sizes or make up details they didn't mention.
+
+Examples:
+- "The user paused for ten seconds, then opened three different menus" → GOOD: The pause and the three menus show exactly where things got hard.
+- "Several nurses said they skip the checklist when it's busy" → GOOD: This is a clear pattern, and it says when it happens.
+- "The user was confused by the menu" → TIP: You've spotted an important moment. If you remember, you could add what they did or said that showed it.
+- "The kitchen was poorly organized" → RETHINK: Something about that kitchen stood out to you. What did you see people doing, or having trouble finding?
+- "We should add a reminder app" → RETHINK: That idea probably came from something you noticed. What did you see or hear that made you think of it?
+
+Respond with one line only: the label, a colon, and your message.`,
 
   insightTitle: `Generate a short, punchy, memorable title (2-4 words) for the following design insight. The title should be catchy and capture the essence of the problem space.
 
