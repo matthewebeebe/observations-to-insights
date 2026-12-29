@@ -76,5 +76,9 @@ export function useSuggestions() {
     if (latest.current[key]) update(key, {});
   }, [update]);
 
-  return { lists, load, more: request, setSelected, invalidate };
+  const invalidateAll = useCallback(() => {
+    Object.keys(latest.current).forEach(invalidate);
+  }, [invalidate]);
+
+  return { lists, load, more: request, setSelected, invalidate, invalidateAll };
 }

@@ -11,6 +11,8 @@ export interface Project {
   id: string;
   userId: string;
   name: string;
+  // Goals, people and assumptions, in the user's own words. Given to the AI as background
+  context?: string;
   tags: string[];
   archived: boolean;
   createdAt: Date;

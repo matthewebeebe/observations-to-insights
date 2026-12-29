@@ -33,6 +33,7 @@ import {
   deleteStrategy,
 } from '@/lib/firestore';
 import { defaultPrompts, getPrompts } from '@/lib/prompts';
+import { MAX_PROJECT_CONTEXT_LENGTH } from '@/lib/suggestion-prompt';
 import { parseStrategyLine } from '@/lib/strategy-approach';
 import { useSuggestions, VISIBLE_SUGGESTIONS, type SuggestionList } from '@/lib/use-suggestions';
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
@@ -68,7 +69,7 @@ function orderOf(obs: Observation): number {
 // API call to generate suggestions
 async function fetchSuggestions(
   type: 'harms' | 'criteria' | 'strategies' | 'observationCoaching' | 'insightTitle',
-  context: { observations?: string; observation?: string; harm?: string; criterion?: string; exclude?: string[] }
+  context: { observations?: string; observation?: string; harm?: string; criterion?: string; projectContext?: string; exclude?: string[] }
 ): Promise<string[]> {
   // Customized prompts only take effect for the app owner; the server ignores anyone else's
   const custom = getPrompts()[type];
@@ -257,6 +258,76 @@ function ContentBlock({ content, color, onDelete, onSave, suffix, startEditing =
 }
 
 // Stacked block wrapper — shows layered paper effect when count > 1
+// Optional background on the project: a one-line preview that opens an editor
+function ProjectContext({ context, onSave }: { context: string; onSave: (context: string) => Promise<void> }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  const close = () => { setDraft(null); setFailed(false); };
+  const tooLong = (draft ?? '').trim().length > MAX_PROJECT_CONTEXT_LENGTH;
+
+  const save = async () => {
+    if (draft === null || tooLong) return;
+    setSaving(true);
+    setFailed(false);
+    try {
+      await onSave(draft.trim());
+      close();
+    } catch (error) {
+      console.error('Error saving project context:', error);
+      setFailed(true);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <>
+      <button
+        onClick={() => setDraft(context)}
+        className="mt-1 block max-w-[min(36rem,100%)] truncate text-left text-sm text-muted-foreground hover:text-foreground transition-colors"
+      >
+        {context || '+ Add project context'}
+      </button>
+      {draft !== null && (
+        // Clicking outside only closes it when nothing would be lost
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50"
+          onMouseDown={(e) => { if (e.target === e.currentTarget && draft === context && !saving) close(); }}
+        >
+          <div role="dialog" aria-label="Project context" className="bg-background rounded-lg border shadow-lg p-6 w-full max-w-lg mx-4 space-y-4">
+            <h3 className="text-lg font-semibold">Project context</h3>
+            <p className="text-sm text-muted-foreground">
+              Optional. A few sentences help the AI suggest things that fit this project.
+            </p>
+            <Textarea
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              placeholder={"What's the goal?\nWho is it for?\nWhat are you assuming?"}
+              className="min-h-[200px] max-h-[50vh]"
+              autoFocus
+            />
+            <p className="text-xs text-muted-foreground">
+              This is saved with your project and sent to the AI with each request. Leave out names, fees and anything confidential.
+            </p>
+            {tooLong && (
+              <p className="text-xs text-red-600">
+                That&apos;s too long by {((draft.trim().length) - MAX_PROJECT_CONTEXT_LENGTH).toLocaleString()} characters. A short summary works best.
+              </p>
+            )}
+            {failed && <p className="text-xs text-red-600">Couldn&apos;t save. Check your connection and try again.</p>}
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" size="sm" onClick={close} disabled={saving}>Cancel</Button>
+              <Button size="sm" onClick={save} disabled={saving || tooLong}>{saving ? 'Saving...' : 'Save'}</Button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
 // Shows which harm or criterion the items below it belong to
 function LinkLabel({ content, color, blank }: { content: string; color: 'orange' | 'green'; blank: string }) {
   const colors = color === 'orange' ? 'text-orange-600 border-orange-300' : 'text-green-700 border-green-300';
@@ -308,6 +379,7 @@ function ProjectContent() {
   const [loading, setLoading] = useState(true);
   const [projectName, setProjectName] = useState('Untitled Project');
   const [isEditingName, setIsEditingName] = useState(false);
+  const [projectContext, setProjectContext] = useState('');
   const [isArchived, setIsArchived] = useState(false);
   const [pasteModalOpen, setPasteModalOpen] = useState(false);
   const [pasteText, setPasteText] = useState('');
@@ -380,6 +452,7 @@ function ProjectContent() {
 
         if (project) {
           setProjectName(project.name);
+          setProjectContext(project.context ?? '');
           setIsArchived(project.archived);
         }
         setObservations(obs);
@@ -509,13 +582,14 @@ function ProjectContent() {
   const asPlain = (lines: string[]) => lines.map(content => ({ content }));
 
   const fetchHarms = (obsId: string) => (exclude: string[]) =>
-    fetchSuggestions('harms', { observations: observations.find(o => o.id === obsId)?.content ?? '', exclude }).then(asPlain);
+    fetchSuggestions('harms', { observations: observations.find(o => o.id === obsId)?.content ?? '', projectContext, exclude }).then(asPlain);
 
   const fetchCriteria = (harmId: string) => (exclude: string[]) => {
     const harm = harms.find(h => h.id === harmId);
     return fetchSuggestions('criteria', {
       harm: harm?.content ?? '',
       observations: observations.filter(o => harm?.observationIds.includes(o.id)).map(o => o.content).join('\n'),
+      projectContext,
       exclude,
     }).then(asPlain);
   };
@@ -525,6 +599,7 @@ function ProjectContent() {
     return fetchSuggestions('strategies', {
       criterion: crit?.content ?? '',
       harm: harms.find(h => h.id === crit?.harmId)?.content ?? '',
+      projectContext,
       exclude,
     }).then(lines => lines.map(parseStrategyLine));
   };
@@ -925,6 +1000,16 @@ function ProjectContent() {
   const writtenHarms = boardHarms.filter(h => !isBlank(h));
   const writtenCriteria = boardCriteria.filter(c => !isBlank(c));
   const getObservationForHarm = (harm: Harm) => observations.find(o => harm.observationIds.includes(o.id));
+
+  // Throws if it couldn't be saved, so the dialog can stay open and say so
+  const handleSaveProjectContext = async (context: string) => {
+    if (db) await updateProject(projectId, { context });
+    setProjectContext(context);
+    // Suggestions made with the old background no longer fit
+    harmSuggestions.invalidateAll();
+    criterionSuggestions.invalidateAll();
+    strategySuggestions.invalidateAll();
+  };
 
   const handleSaveProjectName = async () => {
     setIsEditingName(false);
@@ -1595,8 +1680,8 @@ function ProjectContent() {
           /* ============ CARD GRID VIEW ============ */
           <>
             {/* Project Header */}
-            <div className="flex items-start justify-between mb-6">
-              <div>
+            <div className="flex items-start justify-between gap-4 mb-6">
+              <div className="min-w-0">
                 {isEditingName ? (
                   <Input
                     value={projectName}
@@ -1614,11 +1699,12 @@ function ProjectContent() {
                     {projectName}
                   </h1>
                 )}
+                <ProjectContext context={projectContext} onSave={handleSaveProjectContext} />
                 {isArchived && (
                   <span className="text-xs bg-muted text-muted-foreground px-2 py-1 rounded mt-2 inline-block">Archived</span>
                 )}
               </div>
-              <div className="flex gap-2 items-center">
+              <div className="flex shrink-0 gap-2 items-center">
                 <span className="text-xs text-muted-foreground hidden sm:inline">
                   {boardObservations.length} obs &middot; {writtenHarms.length} harms &middot; {writtenCriteria.length} criteria &middot; {boardStrategies.length} strategies
                 </span>
