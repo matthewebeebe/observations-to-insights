@@ -52,6 +52,13 @@ interface DetailItem {
   id: string;
 }
 
+// Makes a typed strategy start with "How might we", however the user began it
+function asHowMightWe(text: string): string {
+  const rest = text.trim().replace(/^(hmw|how might we)\b[\s:,.…]*/i, '');
+  // Lowercase the first word, unless it looks like an acronym or stands alone ("I")
+  return `How might we ${/^[A-Z][a-z]/.test(rest) ? rest[0].toLowerCase() + rest.slice(1) : rest}`.trim();
+}
+
 // Where a card sits on the board. Must match the sort in getObservations.
 function orderOf(obs: Observation): number {
   return obs.order ?? obs.createdAt.getTime();
@@ -731,7 +738,7 @@ function ProjectContent() {
     const content = customStrategyInputs[criterionId]?.trim();
     if (!content) return;
     setCustomStrategyInputs(prev => ({ ...prev, [criterionId]: '' }));
-    const id = await addStrategy(criterionId, content.startsWith('HMW') ? content : `HMW ${content}`);
+    const id = await addStrategy(criterionId, asHowMightWe(content));
     if (!id) setCustomStrategyInputs(prev => ({ ...prev, [criterionId]: content }));
   };
 
@@ -752,7 +759,7 @@ function ProjectContent() {
   const addStandaloneStrategy = async (obsId: string) => {
     const content = customStrategyInputs[`standalone-${obsId}`]?.trim();
     if (!content) return;
-    const finalContent = content.startsWith('HMW') ? content : `HMW ${content}`;
+    const finalContent = asHowMightWe(content);
     setCustomStrategyInputs(prev => ({ ...prev, [`standalone-${obsId}`]: '' }));
 
     // Auto-create harm
@@ -1411,7 +1418,6 @@ function ProjectContent() {
                   const obsHarms = getHarmsForObservation(detailObs.id);
                   const allCriteria = obsHarms.flatMap(h => getCriteriaForHarm(h.id));
                   const harmsWithCriteria = obsHarms.filter(h => getCriteriaForHarm(h.id).length > 0);
-                  const lastCriterion = allCriteria.length > 0 ? allCriteria[allCriteria.length - 1] : null;
 
                   return (
                     <>
@@ -1450,6 +1456,43 @@ function ProjectContent() {
                                       ) : undefined}
                                     />
                                   ))}
+
+                                  <div className="space-y-1">
+                                    <div className="px-3 py-2 rounded-md border bg-purple-50 border-purple-100 shadow-[inset_0_0_8px_rgba(168,85,247,0.25)] transition-shadow">
+                                      <Textarea
+                                        placeholder="How might we...?"
+                                        value={customStrategyInputs[crit.id] || ''}
+                                        onChange={(e) => setCustomStrategyInputs(prev => ({ ...prev, [crit.id]: e.target.value }))}
+                                        onKeyDown={(e) => {
+                                          if (e.key === 'Enter' && !e.shiftKey) {
+                                            e.preventDefault();
+                                            addCustomStrategy(crit.id);
+                                            setCustomStrategyInputs(prev => ({ ...prev, [crit.id]: '' }));
+                                          } else if (e.key === 'Escape') {
+                                            setCustomStrategyInputs(prev => ({ ...prev, [crit.id]: '' }));
+                                            (e.target as HTMLTextAreaElement).blur();
+                                          }
+                                        }}
+                                        onFocus={() => { loadStrategySuggestions(crit.id); setDetailFocusedInput(`strat-${crit.id}`); }}
+                                        onBlur={() => setTimeout(() => setDetailFocusedInput(prev => prev === `strat-${crit.id}` ? null : prev), 200)}
+                                        className="text-sm text-purple-900 field-sizing-content min-h-[2rem] resize-none bg-transparent border-0 p-0 focus-visible:ring-0 shadow-none placeholder:text-purple-300"
+                                      />
+                                    </div>
+                                    {(customStrategyInputs[crit.id] || '').trim() && (
+                                      <p className="text-xs text-muted-foreground">Enter to add</p>
+                                    )}
+                                  </div>
+
+                                  {/* Suggestion panel — only when input is focused */}
+                                  {detailFocusedInput === `strat-${crit.id}` && (
+                                    <CoachingArea>
+                                      <SuggestionPanel
+                                        list={strategySuggestions.lists[crit.id]}
+                                        onAdd={(sid) => addSuggestedStrategy(crit.id, sid)}
+                                        onGenerateMore={() => strategySuggestions.more(crit.id, fetchStrategies(crit.id))}
+                                      />
+                                    </CoachingArea>
+                                  )}
                                 </div>
                               );
                             })}
@@ -1457,47 +1500,8 @@ function ProjectContent() {
                         );
                       })}
 
-                      {/* Single strategy input at bottom — adds to last criterion, or standalone */}
-                      {lastCriterion ? (
-                        <>
-                          <div className="space-y-1">
-                            <div className="px-3 py-2 rounded-md border bg-purple-50 border-purple-100 shadow-[inset_0_0_8px_rgba(168,85,247,0.25)] transition-shadow">
-                              <Textarea
-                                placeholder="How might we...?"
-                                value={customStrategyInputs[lastCriterion.id] || ''}
-                                onChange={(e) => setCustomStrategyInputs(prev => ({ ...prev, [lastCriterion.id]: e.target.value }))}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter' && !e.shiftKey) {
-                                    e.preventDefault();
-                                    addCustomStrategy(lastCriterion.id);
-                                    setCustomStrategyInputs(prev => ({ ...prev, [lastCriterion.id]: '' }));
-                                  } else if (e.key === 'Escape') {
-                                    setCustomStrategyInputs(prev => ({ ...prev, [lastCriterion.id]: '' }));
-                                    (e.target as HTMLTextAreaElement).blur();
-                                  }
-                                }}
-                                onFocus={() => { loadStrategySuggestions(lastCriterion.id); setDetailFocusedInput(`strat-${lastCriterion.id}`); }}
-                                onBlur={() => setTimeout(() => setDetailFocusedInput(prev => prev === `strat-${lastCriterion.id}` ? null : prev), 200)}
-                                className="text-sm text-purple-900 field-sizing-content min-h-[2rem] resize-none bg-transparent border-0 p-0 focus-visible:ring-0 shadow-none placeholder:text-purple-300"
-                              />
-                            </div>
-                            {(customStrategyInputs[lastCriterion.id] || '').trim() && (
-                              <p className="text-xs text-muted-foreground">Enter to add</p>
-                            )}
-                          </div>
-
-                          {/* Suggestion panel — only when input is focused */}
-                          {detailFocusedInput === `strat-${lastCriterion.id}` && (
-                            <CoachingArea>
-                              <SuggestionPanel
-                                list={strategySuggestions.lists[lastCriterion.id]}
-                                onAdd={(sid) => addSuggestedStrategy(lastCriterion.id, sid)}
-                                onGenerateMore={() => strategySuggestions.more(lastCriterion.id, fetchStrategies(lastCriterion.id))}
-                              />
-                            </CoachingArea>
-                          )}
-                        </>
-                      ) : (
+                      {/* Standalone strategy input when no criteria exist */}
+                      {allCriteria.length === 0 && (
                         <div className="space-y-1">
                           <div className="px-3 py-2 rounded-md border bg-purple-50 border-purple-100 shadow-[inset_0_0_8px_rgba(168,85,247,0.25)] transition-shadow">
                             <Textarea
