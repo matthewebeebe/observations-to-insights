@@ -197,7 +197,8 @@ function ContentBlock({ content, color, onDelete, onSave, suffix, startEditing =
   const commitEdit = () => {
     setEditing(false);
     const trimmed = value.trim();
-    if (onSave && trimmed !== content) {
+    // Clearing the text keeps the old version; removing an item is done with its X or Archive
+    if (onSave && trimmed && trimmed !== content) {
       onSave(trimmed);
     } else {
       setValue(content);
@@ -537,7 +538,7 @@ function ProjectContent() {
   const handleDoneFromDetail = async () => {
     if (newlyCreatedObsId) {
       const obs = observations.find(o => o.id === newlyCreatedObsId);
-      if (obs && !obs.content.trim()) {
+      if (obs && !isWritten(obs)) {
         // Delete empty observation on Done
         if (db) {
           try { await deleteObservation(newlyCreatedObsId); } catch (e) { console.error('Error deleting empty observation:', e); }
@@ -555,7 +556,7 @@ function ProjectContent() {
   useEffect(() => {
     if (detailItem && newlyCreatedObsId && detailItem.id !== newlyCreatedObsId) {
       const obs = observations.find(o => o.id === newlyCreatedObsId);
-      if (obs && !obs.content.trim()) {
+      if (obs && !isWritten(obs)) {
         if (db) {
           deleteObservation(newlyCreatedObsId).catch(e => console.error('Error deleting empty observation:', e));
         }
@@ -679,6 +680,11 @@ function ProjectContent() {
   };
 
   const addCriterion = async (harmId: string, content: string): Promise<string | null> => {
+    const blank = criteria.find(c => c.harmId === harmId && isBlank(c));
+    if (blank) {
+      if (content) handleSaveCriterionContent(blank.id, content);
+      return blank.id;
+    }
     let id: string = crypto.randomUUID();
     if (db) {
       try {
@@ -787,6 +793,11 @@ function ProjectContent() {
 
   // Helper: create a harm with specific content (used by standalone functions)
   const addCustomHarmWithContent = async (obsId: string, content: string): Promise<string | null> => {
+    const blank = harms.find(h => h.observationIds.includes(obsId) && isBlank(h));
+    if (blank) {
+      if (content) handleSaveHarmContent(blank.id, content);
+      return blank.id;
+    }
     if (db) {
       try {
         const id = await createHarm(projectId, [obsId], content);
@@ -861,6 +872,21 @@ function ProjectContent() {
   const getHarmsForObservation = (obsId: string) => harms.filter(h => h.observationIds.includes(obsId));
   const getCriteriaForHarm = (harmId: string) => criteria.filter(c => c.harmId === harmId);
   const getStrategiesForCriterion = (criterionId: string) => strategies.filter(s => s.criterionId === criterionId);
+
+  // Skipping a step saves a blank harm or criterion to hang the later step on.
+  // Blank ones are never shown, counted or copied, and get filled in when that step is written.
+  const isBlank = (item: { content: string }) => !item.content.trim();
+
+  // Hides observations that were started but never written, unless work is attached to them
+  const isWritten = (obs: Observation) => !isBlank(obs) || harms.some(h => h.observationIds.includes(obs.id));
+  const boardObservations = observations.filter(o => !o.archived && isWritten(o));
+
+  // Everything reachable from the board: leaves out archived cards and leftovers of deleted items
+  const boardHarms = harms.filter(h => boardObservations.some(o => h.observationIds.includes(o.id)));
+  const boardCriteria = criteria.filter(c => boardHarms.some(h => h.id === c.harmId));
+  const boardStrategies = strategies.filter(s => boardCriteria.some(c => c.id === s.criterionId));
+  const writtenHarms = boardHarms.filter(h => !isBlank(h));
+  const writtenCriteria = boardCriteria.filter(c => !isBlank(c));
   const getObservationForHarm = (harm: Harm) => observations.find(o => harm.observationIds.includes(o.id));
 
   const handleSaveProjectName = async () => {
@@ -991,30 +1017,30 @@ function ProjectContent() {
 
   const handleCopyAll = () => {
     let text = `# ${projectName}\n\n`;
-    if (observations.length > 0) {
+    if (boardObservations.length > 0) {
       text += `## Observations\n`;
-      observations.forEach((obs, i) => {
+      boardObservations.forEach((obs, i) => {
         text += `${i + 1}. ${obs.title ? `**${obs.title}**: ` : ''}${obs.content}\n`;
       });
       text += `\n`;
     }
-    if (harms.length > 0) {
+    if (writtenHarms.length > 0) {
       text += `## Harms\n`;
-      harms.forEach((harm, i) => {
+      writtenHarms.forEach((harm, i) => {
         const obs = getObservationForHarm(harm);
         text += `${i + 1}. ${harm.content}\n`;
         if (obs) text += `   From: "${obs.content.slice(0, 50)}..."\n`;
       });
       text += `\n`;
     }
-    if (criteria.length > 0) {
+    if (writtenCriteria.length > 0) {
       text += `## Criteria\n`;
-      criteria.forEach((crit, i) => { text += `${i + 1}. ${crit.content}\n`; });
+      writtenCriteria.forEach((crit, i) => { text += `${i + 1}. ${crit.content}\n`; });
       text += `\n`;
     }
-    if (strategies.length > 0) {
+    if (boardStrategies.length > 0) {
       text += `## Strategies (How Might We)\n`;
-      strategies.forEach((strat, i) => {
+      boardStrategies.forEach((strat, i) => {
         text += `${i + 1}. ${strat.content}${strat.strategyType ? ` (${strat.strategyType})` : ''}\n`;
       });
     }
@@ -1023,7 +1049,7 @@ function ProjectContent() {
 
   const handleCopyMatrix = () => {
     const rows: string[][] = [['Observation', 'Harm', 'Solution Criteria', 'Strategy']];
-    for (const obs of observations) {
+    for (const obs of boardObservations) {
       const obsHarms = getHarmsForObservation(obs.id);
       if (obsHarms.length === 0) {
         rows.push([obs.content, '', '', '']);
@@ -1070,16 +1096,16 @@ function ProjectContent() {
     let items: string[] = [];
     switch (type) {
       case 'observations':
-        items = observations.map(o => o.title ? `${o.title}: ${o.content}` : o.content);
+        items = boardObservations.map(o => o.title ? `${o.title}: ${o.content}` : o.content);
         break;
       case 'harms':
-        items = harms.map(h => h.content);
+        items = writtenHarms.map(h => h.content);
         break;
       case 'criteria':
-        items = criteria.map(c => c.content);
+        items = writtenCriteria.map(c => c.content);
         break;
       case 'strategies':
-        items = strategies.map(s => s.content);
+        items = boardStrategies.map(s => s.content);
         break;
     }
     copyToClipboard(items.join('\n'), `Copied ${type}`);
@@ -1257,7 +1283,7 @@ function ProjectContent() {
                 <ColumnHeader label="Harm or Opportunity" color="orange" />
 
                 {/* All existing harms */}
-                {getHarmsForObservation(detailObs.id).map((harm) => (
+                {getHarmsForObservation(detailObs.id).filter(h => !isBlank(h)).map((harm) => (
                   <ContentBlock
                     key={harm.id}
                     content={harm.content}
@@ -1322,12 +1348,12 @@ function ProjectContent() {
                             {/* Harm label when multiple harms exist */}
                             {obsHarms.length > 1 && (
                               <p className="text-xs text-orange-600 font-medium truncate border-l-2 border-orange-300 pl-2" title={harm.content}>
-                                {harm.content}
+                                {harm.content || '(no harm or opportunity yet)'}
                               </p>
                             )}
 
                             {/* Existing criteria for this harm */}
-                            {harmCriteria.map((crit) => (
+                            {harmCriteria.filter(c => !isBlank(c)).map((crit) => (
                               <ContentBlock
                                 key={crit.id}
                                 content={crit.content}
@@ -1429,7 +1455,7 @@ function ProjectContent() {
                             {/* Harm label when multiple harms have criteria */}
                             {harmsWithCriteria.length > 1 && (
                               <p className="text-xs text-orange-600 font-medium truncate border-l-2 border-orange-300 pl-2" title={harm.content}>
-                                {harm.content}
+                                {harm.content || '(no harm or opportunity yet)'}
                               </p>
                             )}
 
@@ -1440,7 +1466,7 @@ function ProjectContent() {
                                   {/* Criterion label when multiple criteria exist */}
                                   {allCriteria.length > 1 && (
                                     <p className="text-xs text-muted-foreground truncate" title={crit.content}>
-                                      {crit.content}
+                                      {crit.content || '(no criterion yet)'}
                                     </p>
                                   )}
 
@@ -1564,7 +1590,7 @@ function ProjectContent() {
               </div>
               <div className="flex gap-2 items-center">
                 <span className="text-xs text-muted-foreground hidden sm:inline">
-                  {observations.length} obs &middot; {harms.length} harms &middot; {criteria.length} criteria &middot; {strategies.length} strategies
+                  {boardObservations.length} obs &middot; {writtenHarms.length} harms &middot; {writtenCriteria.length} criteria &middot; {boardStrategies.length} strategies
                 </span>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
@@ -1580,16 +1606,16 @@ function ProjectContent() {
                       Copy as Matrix
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
-                    <DropdownMenuItem onClick={() => handleCopyType('observations')} disabled={observations.length === 0}>
+                    <DropdownMenuItem onClick={() => handleCopyType('observations')} disabled={boardObservations.length === 0}>
                       Copy Observations
                     </DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => handleCopyType('harms')} disabled={harms.length === 0}>
+                    <DropdownMenuItem onClick={() => handleCopyType('harms')} disabled={writtenHarms.length === 0}>
                       Copy Harms
                     </DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => handleCopyType('criteria')} disabled={criteria.length === 0}>
+                    <DropdownMenuItem onClick={() => handleCopyType('criteria')} disabled={writtenCriteria.length === 0}>
                       Copy Criteria
                     </DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => handleCopyType('strategies')} disabled={strategies.length === 0}>
+                    <DropdownMenuItem onClick={() => handleCopyType('strategies')} disabled={boardStrategies.length === 0}>
                       Copy Strategies
                     </DropdownMenuItem>
                   </DropdownMenuContent>
@@ -1696,7 +1722,7 @@ function ProjectContent() {
 
             {/* Card Grid */}
             <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-              <SortableContext items={observations.filter(o => o.content.trim() && !o.archived).map(o => o.id)} strategy={rectSortingStrategy}>
+              <SortableContext items={boardObservations.map(o => o.id)} strategy={rectSortingStrategy}>
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 items-start">
                   {/* New Insight Card — pinned to upper-left, NOT sortable */}
                   <Card
@@ -1712,7 +1738,7 @@ function ProjectContent() {
                   </Card>
 
                   {/* Existing insight cards — skip empty observations */}
-                  {observations.filter(o => o.content.trim() && !o.archived).map((obs) => (
+                  {boardObservations.map((obs) => (
                     <SortableCard
                       key={obs.id}
                       obs={obs}
@@ -1831,7 +1857,7 @@ function SortableCard({
         </div>
 
         {/* Observation */}
-        <ContentBlock content={obs.content} color="blue" />
+        <ContentBlock content={obs.content || '[no observation]'} color="blue" />
 
         {/* Top harm only, with stack indicator */}
         {obsHarms.length > 0 && (() => {
@@ -1843,14 +1869,16 @@ function SortableCard({
 
           return (
             <>
-              <StackedBlock count={obsHarms.length} color="orange">
-                <ContentBlock
-                  content={topHarm.content}
-                  color="orange"
-                />
-              </StackedBlock>
+              {topHarm.content && (
+                <StackedBlock count={obsHarms.length} color="orange">
+                  <ContentBlock
+                    content={topHarm.content}
+                    color="orange"
+                  />
+                </StackedBlock>
+              )}
 
-              {topCrit && (
+              {topCrit?.content && (
                 <StackedBlock count={harmCriteria.length} color="green">
                   <ContentBlock
                     content={topCrit.content}
@@ -1905,10 +1933,10 @@ function SortableCard({
         {/* Context-aware next-step button + duplicate */}
         {(() => {
           const nextStep = (() => {
-            if (obsHarms.length === 0) return { type: 'harm' as const, label: 'add harm' };
+            if (!obsHarms[0]?.content) return { type: 'harm' as const, label: 'add harm' };
             const topHarm = obsHarms[0];
             const harmCriteria = getCriteriaForHarm(topHarm.id);
-            if (harmCriteria.length === 0) return { type: 'criterion' as const, label: 'add criterion' };
+            if (!harmCriteria[0]?.content) return { type: 'criterion' as const, label: 'add criterion' };
             const topCrit = harmCriteria[0];
             const critStrategies = getStrategiesForCriterion(topCrit.id);
             if (critStrategies.length === 0) return { type: 'strategy' as const, label: 'add strategy' };
