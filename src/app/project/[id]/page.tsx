@@ -32,7 +32,7 @@ import {
   updateStrategy,
   deleteStrategy,
 } from '@/lib/firestore';
-import { getPrompts } from '@/lib/prompts';
+import { defaultPrompts, getPrompts } from '@/lib/prompts';
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
 import type { DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, useSortable, rectSortingStrategy, arrayMove } from '@dnd-kit/sortable';
@@ -76,8 +76,9 @@ async function fetchSuggestions(
   type: 'harms' | 'criteria' | 'strategies' | 'observationCoaching' | 'insightTitle',
   context: { observations?: string; observation?: string; harm?: string; criterion?: string }
 ): Promise<string[]> {
-  const prompts = getPrompts();
-  const prompt = prompts[type];
+  // Customized prompts only take effect for the app owner; the server ignores anyone else's
+  const custom = getPrompts()[type];
+  const prompt = custom === defaultPrompts[type] ? undefined : custom;
 
   const response = await postAsUser('/api/suggestions', { type, prompt, context });
 

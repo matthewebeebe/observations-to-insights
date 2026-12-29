@@ -6,6 +6,7 @@ import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Textarea } from '@/components/ui/textarea';
+import { useIsOwner } from '@/lib/use-is-owner';
 import { getPrompts, savePrompts, resetPrompts, defaultPrompts, type Prompts } from '@/lib/prompts';
 
 function SettingsContent() {
@@ -119,10 +120,26 @@ function SettingsContent() {
   );
 }
 
+function OwnerOnly({ children }: { children: React.ReactNode }) {
+  const isOwner = useIsOwner();
+  if (isOwner) return <>{children}</>;
+
+  return (
+    <div className="min-h-screen bg-background">
+      <Header />
+      <main className="container max-w-screen-lg mx-auto px-4 py-8 text-muted-foreground">
+        {isOwner === null ? 'Loading...' : 'Prompt settings are only available to the app owner.'}
+      </main>
+    </div>
+  );
+}
+
 export default function SettingsPage() {
   return (
     <ProtectedRoute>
-      <SettingsContent />
+      <OwnerOnly>
+        <SettingsContent />
+      </OwnerOnly>
     </ProtectedRoute>
   );
 }

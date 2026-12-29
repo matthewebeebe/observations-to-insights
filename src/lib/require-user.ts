@@ -10,6 +10,7 @@ export interface SignedInUser {
   id: string;
   email?: string;
   name?: string;
+  emailVerified: boolean;
 }
 
 // Checks a Firebase ID token and returns the user it belongs to. Throws if it isn't valid.
@@ -33,7 +34,14 @@ export async function verifyIdToken(
     id: payload.sub,
     email: typeof payload.email === 'string' ? payload.email : undefined,
     name: typeof payload.name === 'string' ? payload.name : undefined,
+    emailVerified: payload.email_verified === true,
   };
+}
+
+// The owner's Google sign-in email is set in OWNER_EMAIL. If it isn't set, nobody is the owner.
+export function isOwner(user: SignedInUser): boolean {
+  const ownerEmail = process.env.OWNER_EMAIL?.trim().toLowerCase();
+  return !!ownerEmail && user.emailVerified && user.email?.toLowerCase() === ownerEmail;
 }
 
 // For API routes: returns an error response to send back, or null if the user is signed in.

@@ -2,7 +2,8 @@ import Anthropic from '@anthropic-ai/sdk';
 import { NextRequest, NextResponse } from 'next/server';
 import * as fs from 'fs';
 import * as path from 'path';
-import { requireUser } from '@/lib/require-user';
+import { getSignedInUser, isOwner } from '@/lib/require-user';
+import { buildSuggestionRequest } from '@/lib/suggestion-prompt';
 
 // Load API key from .env.local directly as a workaround
 function getApiKey(): string {
@@ -33,31 +34,14 @@ function getAnthropicClient() {
 }
 
 export async function POST(request: NextRequest) {
-  const denied = await requireUser(request);
-  if (denied) return denied;
+  const user = await getSignedInUser(request);
+  if (user instanceof NextResponse) return user;
 
   try {
-    const { type, prompt, context } = await request.json();
-
-    if (!prompt) {
-      return NextResponse.json({ error: 'Prompt is required' }, { status: 400 });
-    }
-
-    // Replace placeholders in the prompt with actual context
-    let filledPrompt = prompt;
-    if (context) {
-      if (context.observations) {
-        filledPrompt = filledPrompt.replace(/\{\{observations\}\}/g, context.observations);
-      }
-      if (context.observation) {
-        filledPrompt = filledPrompt.replace(/\{\{observation\}\}/g, context.observation);
-      }
-      if (context.harm) {
-        filledPrompt = filledPrompt.replace(/\{\{harm\}\}/g, context.harm);
-      }
-      if (context.criterion) {
-        filledPrompt = filledPrompt.replace(/\{\{criterion\}\}/g, context.criterion);
-      }
+    const body = await request.json();
+    const built = buildSuggestionRequest(body, isOwner(user));
+    if ('error' in built) {
+      return NextResponse.json({ error: built.error }, { status: 400 });
     }
 
     const anthropic = getAnthropicClient();
@@ -67,10 +51,11 @@ export async function POST(request: NextRequest) {
       // This model always thinks first, and thinking counts toward max_tokens
       max_tokens: 8000,
       output_config: { effort: 'low' },
+      ...(built.system ? { system: built.system } : {}),
       messages: [
         {
           role: 'user',
-          content: filledPrompt,
+          content: built.prompt,
         },
       ],
     });
@@ -92,7 +77,7 @@ export async function POST(request: NextRequest) {
       .map(line => line.replace(/^[-•*]\s*/, '').replace(/^\d+[.)]\s*/, ''));
 
     return NextResponse.json({
-      type,
+      type: body.type,
       suggestions,
     });
   } catch (error) {
