@@ -1933,11 +1933,6 @@ function ProjectContent() {
                       inlineAdd={inlineAdd}
                       setInlineAdd={setInlineAdd}
                       setDetailItem={setDetailItem}
-                      handleSaveObservationTitle={handleSaveObservationTitle}
-                      handleSaveObservationContent={handleSaveObservationContent}
-                      handleSaveHarmContent={handleSaveHarmContent}
-                      handleSaveCriterionContent={handleSaveCriterionContent}
-                      handleSaveStrategyContent={handleSaveStrategyContent}
                       handleAddObservationFromBranch={handleAddObservationFromBranch}
                       customHarmInputs={customHarmInputs}
                       setCustomHarmInputs={setCustomHarmInputs}
@@ -1965,11 +1960,6 @@ function SortableCard({
   inlineAdd,
   setInlineAdd,
   setDetailItem,
-  handleSaveObservationTitle,
-  handleSaveObservationContent,
-  handleSaveHarmContent,
-  handleSaveCriterionContent,
-  handleSaveStrategyContent,
   handleAddObservationFromBranch,
   customHarmInputs,
   setCustomHarmInputs,
@@ -1982,11 +1972,6 @@ function SortableCard({
   inlineAdd: { parentId: string; type: 'harm' | 'criterion' | 'strategy' } | null;
   setInlineAdd: (v: { parentId: string; type: 'harm' | 'criterion' | 'strategy' } | null) => void;
   setDetailItem: (v: DetailItem | null) => void;
-  handleSaveObservationTitle: (obsId: string, title: string) => void;
-  handleSaveObservationContent: (obsId: string, content: string) => void;
-  handleSaveHarmContent: (harmId: string, content: string) => void;
-  handleSaveCriterionContent: (criterionId: string, content: string) => void;
-  handleSaveStrategyContent: (strategyId: string, content: string) => void;
   handleAddObservationFromBranch: (sourceObsId: string, content: string) => Promise<string | null>;
   customHarmInputs: Record<string, string>;
   setCustomHarmInputs: React.Dispatch<React.SetStateAction<Record<string, string>>>;
@@ -2008,11 +1993,22 @@ function SortableCard({
     zIndex: isDragging ? 50 : undefined,
   };
 
+  const openDetail = () => setDetailItem({ type: 'observation', id: obs.id });
+
+  // Clicking anywhere on the card opens it, except its own buttons and inputs,
+  // or when the click ends a text selection
+  const handleCardClick = (e: React.MouseEvent) => {
+    if ((e.target as HTMLElement).closest('button, input, textarea')) return;
+    if (window.getSelection()?.toString()) return;
+    openDetail();
+  };
+
   return (
     <Card
       ref={setNodeRef}
       style={style}
-      className={`group/card ${isDragging ? 'shadow-lg' : ''}`}
+      onClick={handleCardClick}
+      className={`group/card cursor-pointer hover:border-foreground/30 transition-colors ${isDragging ? 'shadow-lg' : ''}`}
       data-item-id={obs.id}
     >
       <CardContent className="pt-4 pb-4 space-y-3">
@@ -2032,13 +2028,12 @@ function SortableCard({
                 <circle cx="9" cy="18" r="1.5" /><circle cx="15" cy="18" r="1.5" />
               </svg>
             </button>
-            <InsightTitle
-              title={obs.title}
-              onSave={(title) => handleSaveObservationTitle(obs.id, title)}
-            />
+            <span className={`text-sm font-medium truncate ${obs.title ? 'text-foreground' : 'text-muted-foreground'}`}>
+              {obs.title || '[no title]'}
+            </span>
           </div>
           <button
-            onClick={() => setDetailItem({ type: 'observation', id: obs.id })}
+            onClick={openDetail}
             className="text-muted-foreground hover:text-foreground transition-colors shrink-0 p-1"
             title="Expand"
           >
@@ -2047,7 +2042,7 @@ function SortableCard({
         </div>
 
         {/* Observation */}
-        <ContentBlock content={obs.content} color="blue" onSave={(c) => handleSaveObservationContent(obs.id, c)} />
+        <ContentBlock content={obs.content} color="blue" />
 
         {/* Top harm only, with stack indicator */}
         {obsHarms.length > 0 && (() => {
@@ -2063,7 +2058,6 @@ function SortableCard({
                 <ContentBlock
                   content={topHarm.content}
                   color="orange"
-                  onSave={(c) => handleSaveHarmContent(topHarm.id, c)}
                 />
               </StackedBlock>
 
@@ -2072,7 +2066,6 @@ function SortableCard({
                   <ContentBlock
                     content={topCrit.content}
                     color="green"
-                    onSave={(c) => handleSaveCriterionContent(topCrit.id, c)}
                   />
                 </StackedBlock>
               )}
@@ -2082,7 +2075,6 @@ function SortableCard({
                   <ContentBlock
                     content={topStrat.content}
                     color="purple"
-                    onSave={(c) => handleSaveStrategyContent(topStrat.id, c)}
                     suffix={topStrat.strategyType ? (
                       <span className="text-xs text-purple-400 ml-1">({topStrat.strategyType})</span>
                     ) : undefined}

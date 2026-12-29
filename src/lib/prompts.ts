@@ -20,7 +20,7 @@ Focus on:
 - Inefficiencies or wasted effort
 - Barriers to achieving goals
 
-Keep each harm concise (1-2 sentences). Frame them from the perspective of the person being observed.
+Keep each harm concise (1-2 sentences). Write in the third person, never as "I", "me" or "my". Refer to the person by the specific role the observations show, such as "The driver" or "The rider". If the role isn't clear, use "The user".
 
 Observations:
 {{observations}}
@@ -34,7 +34,9 @@ Given the following harm/problem, suggest 3-5 design criteria that a good soluti
 Design criteria should:
 - Be specific and measurable where possible
 - Focus on outcomes, not solutions
-- Start with phrases like "The solution should..." or "Users need to be able to..."
+- Start with phrases like "The solution should..." or "The driver needs to be able to..."
+- Be written in the third person, never as "I", "me" or "my"
+- Refer to the person by the same role used in the harm or observations, such as "the driver". If the role isn't clear, use "the user"
 
 Keep each criterion concise (1-2 sentences).
 
@@ -55,6 +57,7 @@ HMW questions should:
 - Be abstract and open-ended enough to invite many possible solutions
 - Offer a different lens or angle on the problem than the criterion itself
 - NOT be specific solutions or actionable steps — they should provoke divergent thinking
+- Refer to the person by the same role used in the criterion or harm, such as "the driver", never as "I" or "me"
 - Vary in perspective (e.g. reframe the problem, challenge assumptions, explore analogies, consider extremes, flip the problem)
 
 The criterion already captures WHAT the solution must achieve. These HMW questions should help a team think about the problem from fresh angles when they run out of steam brainstorming directly from the criterion.
