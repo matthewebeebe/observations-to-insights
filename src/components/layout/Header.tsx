@@ -6,9 +6,11 @@ import { useIsOwner } from '@/lib/use-is-owner';
 
 interface HeaderProps {
   projectName?: string;
+  // Makes the project name a button, for getting back to the board from an open card
+  onProjectClick?: () => void;
 }
 
-export function Header({ projectName }: HeaderProps) {
+export function Header({ projectName, onProjectClick }: HeaderProps) {
   const isOwner = useIsOwner();
 
   return (
@@ -40,9 +42,19 @@ export function Header({ projectName }: HeaderProps) {
           {projectName && (
             <>
               <span className="text-muted-foreground/50">/</span>
-              <span className="text-sm font-medium truncate max-w-[200px]">
-                {projectName}
-              </span>
+              {onProjectClick ? (
+                <button
+                  onClick={onProjectClick}
+                  title="Back to all cards"
+                  className="text-sm font-medium truncate max-w-[200px] text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                >
+                  {projectName}
+                </button>
+              ) : (
+                <span className="text-sm font-medium truncate max-w-[200px]">
+                  {projectName}
+                </span>
+              )}
             </>
           )}
         </div>

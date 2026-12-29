@@ -1502,7 +1502,7 @@ function ProjectContent() {
 
   return (
     <div className="min-h-screen bg-background">
-      <Header projectName={projectName} />
+      <Header projectName={projectName} onProjectClick={detailItem ? closeCard : undefined} />
 
       <main className="max-w-screen-xl mx-auto p-6">
         {/* Error Banner */}
