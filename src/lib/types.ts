@@ -49,14 +49,17 @@ export interface Criterion {
   content: string;
 }
 
-export type StrategyType = 'confront' | 'avoid' | 'minimize';
+// Three ways to respond to a harm: tackle it, remove what causes it, or make it matter less.
+// Opportunities don't use these.
+export type StrategyApproach = 'confront' | 'avoid' | 'minimize';
 
 export interface Strategy {
   id: string;
   projectId?: string;
   criterionId: string;
   content: string;
-  strategyType?: StrategyType;
+  // Older strategies may also have a saved `strategyType`. It was always "confront", so it's ignored.
+  approach?: StrategyApproach;
 }
 
 // UI state types

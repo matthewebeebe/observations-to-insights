@@ -13,7 +13,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { db } from './firebase';
-import type { Project, Observation, Harm, Criterion, Strategy } from './types';
+import type { Project, Observation, Harm, Criterion, Strategy, StrategyApproach } from './types';
 
 // Helper to convert Firestore timestamps to Dates
 function convertTimestamp(timestamp: Timestamp | Date | undefined): Date {
@@ -322,7 +322,7 @@ export async function createStrategy(
   projectId: string,
   criterionId: string,
   content: string,
-  strategyType?: 'confront' | 'avoid' | 'minimize'
+  approach?: StrategyApproach
 ): Promise<string> {
   if (!db) throw new Error('Firestore not initialized');
 
@@ -333,9 +333,9 @@ export async function createStrategy(
     createdAt: serverTimestamp(),
   };
 
-  // Only add strategyType if it's defined (Firestore doesn't allow undefined values)
-  if (strategyType) {
-    data.strategyType = strategyType;
+  // Only add the approach if it's defined (Firestore doesn't allow undefined values)
+  if (approach) {
+    data.approach = approach;
   }
 
   const docRef = await addDoc(collection(db, 'strategies'), data);

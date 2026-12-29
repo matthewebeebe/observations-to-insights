@@ -1,10 +1,12 @@
 'use client';
 
 import { useCallback, useRef, useState } from 'react';
+import type { StrategyApproach } from './types';
 
 export interface Suggestion {
   id: string;
   content: string;
+  approach?: StrategyApproach;
   selected: boolean;
 }
 
@@ -17,7 +19,7 @@ export interface SuggestionList {
 // Suggestions shown at a time in a panel
 export const VISIBLE_SUGGESTIONS = 3;
 
-type Fetch = (exclude: string[]) => Promise<string[]>;
+type Fetch = (exclude: string[]) => Promise<Pick<Suggestion, 'content' | 'approach'>[]>;
 
 // AI suggestions for one column, keyed by the item they build on
 export function useSuggestions() {
@@ -38,7 +40,7 @@ export function useSuggestions() {
     const started = version.current[key] ?? 0;
     update(key, { ...before, loading: true, failed: false });
     try {
-      const contents = await fetch((before?.items ?? []).map(s => s.content));
+      const fresh = await fetch((before?.items ?? []).map(s => s.content));
       if ((version.current[key] ?? 0) !== started) return;
       const items = latest.current[key]?.items ?? [];
       const unselected = items.filter(s => !s.selected);
@@ -47,7 +49,7 @@ export function useSuggestions() {
           ...items.filter(s => s.selected),
           // Drop the ones already on screen, so new ones take their place
           ...unselected.slice(VISIBLE_SUGGESTIONS),
-          ...contents.map(content => ({ id: crypto.randomUUID(), content, selected: false })),
+          ...fresh.map(s => ({ ...s, id: crypto.randomUUID(), selected: false })),
         ],
       });
     } catch (error) {

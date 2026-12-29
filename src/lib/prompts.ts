@@ -59,7 +59,7 @@ Respond with just the list of criteria, one per line, no numbering or bullets.`,
 
   strategies: `You are helping a design thinking student generate "How Might We" (HMW) questions to use as brainstorming prompts for a team.
 
-Given the following design criterion, suggest 3-5 HMW questions that reframe the criterion from different angles. These questions will be used to spark brainstorming — they are NOT solutions themselves, but abstract prompts that open up new directions for a team to explore.
+Given the following design criterion, suggest exactly 3 HMW questions that reframe the criterion from different angles. These questions will be used to spark brainstorming — they are NOT solutions themselves, but abstract prompts that open up new directions for a team to explore.
 
 HMW questions should:
 - Start with "How might we..."
@@ -67,11 +67,19 @@ HMW questions should:
 - Offer a different lens or angle on the problem than the criterion itself
 - NOT be specific solutions or actionable steps — they should provoke divergent thinking
 - Refer to the person by the same role used in the criterion or harm, such as "the driver", never as "I" or "me"
-- Vary in perspective (e.g. reframe the problem, challenge assumptions, explore analogies, consider extremes, flip the problem)
+- Be a single sentence in plain, everyday words, short enough to say in one breath
+
+First decide whether the context below describes a harm (something is lost, difficult or going wrong) or an opportunity (something good that could be protected or built on). If it is empty, decide from the criterion.
+
+If it is a harm, write one question for each of these three approaches, in this order, and start each line with its label in square brackets:
+- [confront] Tackle the problem head-on, so that it gets solved where it happens
+- [avoid] Remove or sidestep the situation that causes the problem, so that it never comes up
+- [minimize] Accept that the problem will still happen, and make it matter less to the person
+The three should lead a team to clearly different ideas. Don't use the words confront, avoid or minimize in the questions themselves.
+
+If it is an opportunity, write three questions that each open up a clearly different way to build on it. Don't add labels.
 
 The criterion already captures WHAT the solution must achieve. These HMW questions should help a team think about the problem from fresh angles when they run out of steam brainstorming directly from the criterion.
-
-Keep each question to a single sentence.
 
 Criterion:
 {{criterion}}
@@ -79,7 +87,7 @@ Criterion:
 Context (the harm or opportunity this addresses):
 {{harm}}
 
-Respond with just the list of HMW questions, one per line, no numbering or bullets.`,
+Respond with just the 3 HMW questions, one per line, no numbering, bullets or explanation.`,
 
   observationCoaching: `You are coaching a design thinking student on writing good observations. Good observations are objective, factual accounts of what was seen or heard during research — no judgments, interpretations, or assumptions.
 

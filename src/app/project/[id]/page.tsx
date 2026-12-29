@@ -33,6 +33,7 @@ import {
   deleteStrategy,
 } from '@/lib/firestore';
 import { defaultPrompts, getPrompts } from '@/lib/prompts';
+import { parseStrategyLine } from '@/lib/strategy-approach';
 import { useSuggestions, VISIBLE_SUGGESTIONS, type SuggestionList } from '@/lib/use-suggestions';
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
 import type { DragEndEvent } from '@dnd-kit/core';
@@ -495,8 +496,10 @@ function ProjectContent() {
   }, []);
 
   // What to ask the AI for each column
+  const asPlain = (lines: string[]) => lines.map(content => ({ content }));
+
   const fetchHarms = (obsId: string) => (exclude: string[]) =>
-    fetchSuggestions('harms', { observations: observations.find(o => o.id === obsId)?.content ?? '', exclude });
+    fetchSuggestions('harms', { observations: observations.find(o => o.id === obsId)?.content ?? '', exclude }).then(asPlain);
 
   const fetchCriteria = (harmId: string) => (exclude: string[]) => {
     const harm = harms.find(h => h.id === harmId);
@@ -504,7 +507,7 @@ function ProjectContent() {
       harm: harm?.content ?? '',
       observations: observations.filter(o => harm?.observationIds.includes(o.id)).map(o => o.content).join('\n'),
       exclude,
-    });
+    }).then(asPlain);
   };
 
   const fetchStrategies = (criterionId: string) => (exclude: string[]) => {
@@ -513,7 +516,7 @@ function ProjectContent() {
       criterion: crit?.content ?? '',
       harm: harms.find(h => h.id === crit?.harmId)?.content ?? '',
       exclude,
-    });
+    }).then(lines => lines.map(parseStrategyLine));
   };
 
   // Load a column's first suggestions, once there is something to base them on
@@ -741,18 +744,18 @@ function ProjectContent() {
     if (!id) setCustomCriterionInputs(prev => ({ ...prev, [harmId]: content }));
   };
 
-  const addStrategy = async (criterionId: string, content: string, strategyType?: Strategy['strategyType']): Promise<string | null> => {
+  const addStrategy = async (criterionId: string, content: string, approach?: Strategy['approach']): Promise<string | null> => {
     let id: string = crypto.randomUUID();
     if (db) {
       try {
-        id = await createStrategy(projectId, criterionId, content, strategyType);
+        id = await createStrategy(projectId, criterionId, content, approach);
       } catch (error) {
         console.error('Error creating strategy:', error);
         showError('Failed to save strategy', error);
         return null;
       }
     }
-    setStrategies(prev => [...prev, { id, projectId, criterionId, content, strategyType }]);
+    setStrategies(prev => [...prev, { id, projectId, criterionId, content, approach }]);
     return id;
   };
 
@@ -760,7 +763,7 @@ function ProjectContent() {
     const suggestion = strategySuggestions.lists[criterionId]?.items?.find(s => s.id === suggestionId);
     if (!suggestion || suggestion.selected) return;
     strategySuggestions.setSelected(criterionId, suggestionId, true);
-    const id = await addStrategy(criterionId, suggestion.content, 'confront');
+    const id = await addStrategy(criterionId, suggestion.content, suggestion.approach);
     if (!id) strategySuggestions.setSelected(criterionId, suggestionId, false);
   };
 
@@ -1065,7 +1068,7 @@ function ProjectContent() {
     if (boardStrategies.length > 0) {
       text += `## Strategies (How Might We)\n`;
       boardStrategies.forEach((strat, i) => {
-        text += `${i + 1}. ${strat.content}${strat.strategyType ? ` (${strat.strategyType})` : ''}\n`;
+        text += `${i + 1}. ${strat.content}${strat.approach ? ` (${strat.approach})` : ''}\n`;
       });
     }
     copyToClipboard(text, 'Copied all');
@@ -1500,8 +1503,8 @@ function ProjectContent() {
                                       color="purple"
                                       onDelete={() => handleDeleteStrategy(strat.id)}
                                       onSave={(c) => handleSaveStrategyContent(strat.id, c)}
-                                      suffix={strat.strategyType ? (
-                                        <span className="text-xs text-purple-400 ml-1">({strat.strategyType})</span>
+                                      suffix={strat.approach ? (
+                                        <span className="text-xs text-purple-400 ml-1">({strat.approach})</span>
                                       ) : undefined}
                                     />
                                   ))}
@@ -1915,8 +1918,8 @@ function SortableCard({
                   <ContentBlock
                     content={topStrat.content}
                     color="purple"
-                    suffix={topStrat.strategyType ? (
-                      <span className="text-xs text-purple-400 ml-1">({topStrat.strategyType})</span>
+                    suffix={topStrat.approach ? (
+                      <span className="text-xs text-purple-400 ml-1">({topStrat.approach})</span>
                     ) : undefined}
                   />
                 </StackedBlock>
@@ -2063,6 +2066,9 @@ function SuggestionPanel({
           style={{ backgroundColor: 'rgb(255, 251, 235)' }}
         >
           {suggestion.content}
+          {suggestion.approach && (
+            <span className="text-xs text-muted-foreground ml-1">({suggestion.approach})</span>
+          )}
         </div>
       ))}
       {list?.failed && (
