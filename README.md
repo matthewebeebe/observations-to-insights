@@ -41,7 +41,7 @@ A design thinking tool that guides students through a synthesis process: **Obser
 ## Tech Stack
 - **Frontend**: Next.js 16 (App Router), TypeScript, Tailwind CSS, Shadcn/ui
 - **Backend**: Firebase Firestore
-- **AI**: Claude API (Anthropic) — model: claude-sonnet-4-20250514
+- **AI**: Claude API (Anthropic) — model: claude-sonnet-5-6
 - **Auth**: Firebase Auth with Google OAuth
 - **Email**: Resend (sign-in notifications to app owner)
 - **Hosting**: Vercel (with 9 environment variables configured)

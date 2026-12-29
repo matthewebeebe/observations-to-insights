@@ -57,9 +57,12 @@ export async function POST(request: NextRequest) {
     }
 
     const anthropic = getAnthropicClient();
-    const message = await anthropic.messages.create({
-      model: 'claude-sonnet-4-20250514',
-      max_tokens: 1024,
+    // The beta client is used only because this SDK version types `effort` there
+    const message = await anthropic.beta.messages.create({
+      model: 'claude-sonnet-5-6',
+      // This model always thinks first, and thinking counts toward max_tokens
+      max_tokens: 8000,
+      output_config: { effort: 'low' },
       messages: [
         {
           role: 'user',
@@ -71,6 +74,10 @@ export async function POST(request: NextRequest) {
     // Extract text from response
     const textContent = message.content.find(block => block.type === 'text');
     const responseText = textContent ? textContent.text : '';
+
+    if (!responseText.trim() || message.stop_reason === 'refusal' || message.stop_reason === 'max_tokens') {
+      throw new Error(`Claude returned no usable answer (stop reason: ${message.stop_reason})`);
+    }
 
     // Parse the response into individual suggestions (split by newlines)
     const suggestions = responseText
