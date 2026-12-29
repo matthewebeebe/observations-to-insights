@@ -12,8 +12,7 @@ export default function Home() {
     if (user) {
       router.push('/dashboard');
     } else if (isConfigured) {
-      await signInWithGoogle();
-      router.push('/dashboard');
+      if (await signInWithGoogle()) router.push('/dashboard');
     } else {
       router.push('/dashboard');
     }

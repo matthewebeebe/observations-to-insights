@@ -15,7 +15,7 @@ interface AuthContextType {
   user: User | null;
   loading: boolean;
   isConfigured: boolean;
-  signInWithGoogle: () => void;
+  signInWithGoogle: () => Promise<boolean>;
   signOut: () => Promise<void>;
 }
 
@@ -51,25 +51,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const signInWithGoogle = () => {
+  // Resolves to true once the user has signed in, or false if they didn't
+  const signInWithGoogle = async (): Promise<boolean> => {
     if (!auth) {
       console.error('Firebase auth is not configured');
-      return;
+      return false;
     }
     const provider = new GoogleAuthProvider();
 
-    signInWithPopup(auth, provider)
+    return signInWithPopup(auth, provider)
       .then((result) => {
         console.log('Sign in successful:', result.user.email);
 
         // Notify app owner of sign-in (fire-and-forget)
         postAsUser('/api/notify-signin', {}).catch((err) => console.error('Sign-in notification failed:', err));
+        return true;
       })
       .catch((error) => {
         console.error('Sign in error:', error.code, error.message);
         if (error.code !== 'auth/popup-closed-by-user') {
           alert(`Sign in failed: ${error.code}`);
         }
+        return false;
       });
   };
 

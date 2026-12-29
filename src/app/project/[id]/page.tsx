@@ -71,6 +71,11 @@ interface DetailItem {
   id: string;
 }
 
+// Where a card sits on the board. Must match the sort in getObservations.
+function orderOf(obs: Observation): number {
+  return obs.order ?? obs.createdAt.getTime();
+}
+
 // API call to generate suggestions
 async function fetchSuggestions(
   type: 'harms' | 'criteria' | 'strategies' | 'observationCoaching' | 'insightTitle',
@@ -634,17 +639,17 @@ function ProjectContent() {
   // Branch: duplicate an observation's content into a new card, inserted after the source
   const handleAddObservationFromBranch = async (sourceObsId: string, content: string): Promise<string | null> => {
     const idx = observations.findIndex(o => o.id === sourceObsId);
-    // Calculate an order value between source and next (or source + 1 if last)
-    const sourceOrder = observations[idx]?.order ?? idx;
-    const nextOrder = idx + 1 < observations.length
-      ? (observations[idx + 1].order ?? idx + 1)
-      : sourceOrder + 1;
+    // Place the copy between the source and the next card
+    const sourceOrder = orderOf(observations[idx]);
+    const nextOrder = idx + 1 < observations.length ? orderOf(observations[idx + 1]) : sourceOrder + 1;
     const branchOrder = (sourceOrder + nextOrder) / 2;
 
     const insertAfter = (obs: Observation) => {
-      const next = [...observations];
-      next.splice(idx + 1, 0, obs);
-      setObservations(next);
+      setObservations(prev => {
+        const next = [...prev];
+        next.splice(next.findIndex(o => o.id === sourceObsId) + 1, 0, obs);
+        return next;
+      });
     };
 
     if (db) {
@@ -1125,13 +1130,15 @@ function ProjectContent() {
     setPasteLoading(true);
     try {
       const newObs: Observation[] = [];
-      for (const line of lines) {
+      const lastOrder = observations.length > 0 ? Math.max(...observations.map(orderOf)) : Date.now();
+      for (const [i, line] of lines.entries()) {
+        const order = lastOrder + 1 + i;
         if (db) {
-          const id = await createObservation(projectId, line);
-          newObs.push({ id, projectId, content: line, createdAt: new Date() });
+          const id = await createObservation(projectId, line, undefined, order);
+          newObs.push({ id, projectId, content: line, order, createdAt: new Date() });
         } else {
           const id = crypto.randomUUID();
-          newObs.push({ id, projectId, content: line, createdAt: new Date() });
+          newObs.push({ id, projectId, content: line, order, createdAt: new Date() });
         }
       }
       setObservations(prev => [...prev, ...newObs]);
@@ -1317,12 +1324,12 @@ function ProjectContent() {
     const newIndex = observations.findIndex(o => o.id === over.id);
     if (oldIndex === -1 || newIndex === -1) return;
 
-    const reordered = arrayMove(observations, oldIndex, newIndex);
+    const reordered = arrayMove(observations, oldIndex, newIndex).map((obs, i) => ({ ...obs, order: i }));
     setObservations(reordered);
 
     // Persist new order to Firestore (fire-and-forget)
     if (db) {
-      const updates = reordered.map((obs, i) => ({ id: obs.id, order: i }));
+      const updates = reordered.map(({ id, order }) => ({ id, order }));
       updateObservationOrder(updates).catch(e =>
         console.error('Failed to persist observation order:', e)
       );

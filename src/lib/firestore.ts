@@ -24,6 +24,12 @@ function convertTimestamp(timestamp: Timestamp | Date | undefined): Date {
   return timestamp;
 }
 
+// Oldest first. Records saved before createdAt was added come first, in the order Firestore returns them.
+function sortByCreatedAt<T extends { data(): { createdAt?: Timestamp } }>(docs: T[]): T[] {
+  const time = (d: T) => d.data().createdAt?.toMillis() ?? 0;
+  return [...docs].sort((a, b) => time(a) - time(b));
+}
+
 // ============ PROJECTS ============
 
 export async function getProjects(userId: string): Promise<Project[]> {
@@ -251,7 +257,7 @@ export async function getCriteria(projectId: string): Promise<Criterion[]> {
   );
 
   const snapshot = await getDocs(q);
-  return snapshot.docs.map(doc => ({
+  return sortByCreatedAt(snapshot.docs).map(doc => ({
     id: doc.id,
     ...doc.data(),
   })) as Criterion[];
@@ -264,6 +270,7 @@ export async function createCriterion(projectId: string, harmId: string, content
     projectId,
     harmId,
     content,
+    createdAt: serverTimestamp(),
   });
 
   updateProject(projectId, {}).catch(e => console.error('Failed to update project timestamp:', e));
@@ -305,7 +312,7 @@ export async function getStrategies(projectId: string): Promise<Strategy[]> {
   );
 
   const snapshot = await getDocs(q);
-  return snapshot.docs.map(doc => ({
+  return sortByCreatedAt(snapshot.docs).map(doc => ({
     id: doc.id,
     ...doc.data(),
   })) as Strategy[];
@@ -323,6 +330,7 @@ export async function createStrategy(
     projectId,
     criterionId,
     content,
+    createdAt: serverTimestamp(),
   };
 
   // Only add strategyType if it's defined (Firestore doesn't allow undefined values)
