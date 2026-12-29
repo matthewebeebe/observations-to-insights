@@ -2,6 +2,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { NextRequest, NextResponse } from 'next/server';
 import * as fs from 'fs';
 import * as path from 'path';
+import { requireUser } from '@/lib/require-user';
 
 // Load API key from .env.local directly as a workaround
 function getApiKey(): string {
@@ -32,6 +33,9 @@ function getAnthropicClient() {
 }
 
 export async function POST(request: NextRequest) {
+  const denied = await requireUser(request);
+  if (denied) return denied;
+
   try {
     const { type, prompt, context } = await request.json();
 

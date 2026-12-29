@@ -10,6 +10,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Input } from '@/components/ui/input';
 import type { Observation, Harm, Criterion, Strategy } from '@/lib/types';
 import { db } from '@/lib/firebase';
+import { postAsUser } from '@/lib/auth-fetch';
 import {
   getProject,
   updateProject,
@@ -78,11 +79,7 @@ async function fetchSuggestions(
   const prompts = getPrompts();
   const prompt = prompts[type];
 
-  const response = await fetch('/api/suggestions', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ type, prompt, context }),
-  });
+  const response = await postAsUser('/api/suggestions', { type, prompt, context });
 
   if (!response.ok) {
     throw new Error('Failed to generate suggestions');
