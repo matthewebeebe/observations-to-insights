@@ -41,13 +41,16 @@ Respond with just the list, one per line, no numbering or bullets.`,
 Given the following harm or opportunity, suggest 3-5 design criteria that a good solution should meet.
 
 Design criteria should:
-- Be specific and measurable where possible
+- Describe a direction to move in: what should become easier, clearer, more likely or less necessary for the people involved. Many small changes may each move things that way, and no single one has to get all the way there
+- Be specific to this situation, so that a team could look at an idea and say whether it helps
+- Not set targets or tests: no numbers, percentages, time limits, trial periods or "measurable" changes
 - Focus on outcomes, not solutions
+- Each point in a clearly different direction
 - Start with phrases like "The solution should..." or "The driver needs to be able to..."
 - Be written in the third person, never as "I", "me" or "my"
 - Refer to the person by the same role used in the harm or observations, such as "the driver". If the role isn't clear, use "the user"
 
-Keep each criterion concise (1-2 sentences).
+Keep each criterion to one short sentence in plain, everyday words.
 
 Harm or opportunity:
 {{harm}}
