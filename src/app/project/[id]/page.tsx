@@ -33,6 +33,7 @@ import {
   deleteStrategy,
 } from '@/lib/firestore';
 import { defaultPrompts, getPrompts } from '@/lib/prompts';
+import { useSuggestions, VISIBLE_SUGGESTIONS, type SuggestionList } from '@/lib/use-suggestions';
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
 import type { DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, useSortable, rectSortingStrategy, arrayMove } from '@dnd-kit/sortable';
@@ -44,26 +45,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-
-// Types for AI suggestions
-interface HarmSuggestion {
-  id: string;
-  content: string;
-  selected: boolean;
-}
-
-interface CriterionSuggestion {
-  id: string;
-  content: string;
-  selected: boolean;
-}
-
-interface StrategySuggestion {
-  id: string;
-  content: string;
-  type: 'confront' | 'avoid' | 'minimize';
-  selected: boolean;
-}
 
 // Detail panel item type
 interface DetailItem {
@@ -79,7 +60,7 @@ function orderOf(obs: Observation): number {
 // API call to generate suggestions
 async function fetchSuggestions(
   type: 'harms' | 'criteria' | 'strategies' | 'observationCoaching' | 'insightTitle',
-  context: { observations?: string; observation?: string; harm?: string; criterion?: string }
+  context: { observations?: string; observation?: string; harm?: string; criterion?: string; exclude?: string[] }
 ): Promise<string[]> {
   // Customized prompts only take effect for the app owner; the server ignores anyone else's
   const custom = getPrompts()[type];
@@ -365,17 +346,21 @@ function ProjectContent() {
     loadProjectData();
   }, [projectId]);
 
-  // AI suggestions state (keyed by parent ID)
-  const [harmSuggestions, setHarmSuggestions] = useState<Record<string, HarmSuggestion[]>>({});
-  const [criterionSuggestions, setCriterionSuggestions] = useState<Record<string, CriterionSuggestion[]>>({});
-  const [strategySuggestions, setStrategySuggestions] = useState<Record<string, StrategySuggestion[]>>({});
+  // AI suggestions: harms by observation, criteria by harm, strategies by criterion
+  const harmSuggestions = useSuggestions();
+  const criterionSuggestions = useSuggestions();
+  const strategySuggestions = useSuggestions();
+
+
+
   const [titleSuggestions, setTitleSuggestions] = useState<Record<string, string[]>>({});
 
   // Loading states for suggestions
-  const [loadingHarmSuggestions, setLoadingHarmSuggestions] = useState<Record<string, boolean>>({});
-  const [loadingCriterionSuggestions, setLoadingCriterionSuggestions] = useState<Record<string, boolean>>({});
-  const [loadingStrategySuggestions, setLoadingStrategySuggestions] = useState<Record<string, boolean>>({});
+
+
+
   const [loadingTitleSuggestions, setLoadingTitleSuggestions] = useState<Record<string, boolean>>({});
+  const [titleSuggestionsFailed, setTitleSuggestionsFailed] = useState<Record<string, boolean>>({});
 
   // Error message state
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -462,106 +447,44 @@ function ProjectContent() {
     };
   }, []);
 
-  // Fetch harm suggestions on focus (lazy loading)
-  const handleHarmInputFocus = useCallback(async (obsId: string) => {
-    if (!harmSuggestions[obsId] && !loadingHarmSuggestions[obsId]) {
-      const obs = observations.find(o => o.id === obsId);
-      if (!obs || !obs.content.trim()) return;
-      setLoadingHarmSuggestions(prev => ({ ...prev, [obsId]: true }));
-      try {
-        const suggestions = await fetchSuggestions('harms', { observations: obs.content });
-        setHarmSuggestions(prev => ({
-          ...prev,
-          [obsId]: suggestions.map(content => ({
-            id: crypto.randomUUID(),
-            content,
-            selected: false,
-          })),
-        }));
-      } catch (error) {
-        console.error('Error fetching harm suggestions:', error);
-        setHarmSuggestions(prev => ({ ...prev, [obsId]: [] }));
-      } finally {
-        setLoadingHarmSuggestions(prev => ({ ...prev, [obsId]: false }));
-      }
-    }
-  }, [harmSuggestions, loadingHarmSuggestions, observations]);
+  // What to ask the AI for each column
+  const fetchHarms = (obsId: string) => (exclude: string[]) =>
+    fetchSuggestions('harms', { observations: observations.find(o => o.id === obsId)?.content ?? '', exclude });
 
-  // Fetch criterion suggestions on focus
-  const handleCriterionInputFocus = useCallback(async (harmId: string) => {
-    if (!criterionSuggestions[harmId] && !loadingCriterionSuggestions[harmId]) {
-      const harm = harms.find(h => h.id === harmId);
-      if (!harm) return;
-      setLoadingCriterionSuggestions(prev => ({ ...prev, [harmId]: true }));
-      try {
-        const obsContent = observations
-          .filter(o => harm.observationIds.includes(o.id))
-          .map(o => o.content)
-          .join('\n');
-        const suggestions = await fetchSuggestions('criteria', {
-          harm: harm.content,
-          observations: obsContent,
-        });
-        setCriterionSuggestions(prev => ({
-          ...prev,
-          [harmId]: suggestions.map(content => ({
-            id: crypto.randomUUID(),
-            content,
-            selected: false,
-          })),
-        }));
-      } catch (error) {
-        console.error('Error fetching criterion suggestions:', error);
-        setCriterionSuggestions(prev => ({ ...prev, [harmId]: [] }));
-      } finally {
-        setLoadingCriterionSuggestions(prev => ({ ...prev, [harmId]: false }));
-      }
-    }
-  }, [criterionSuggestions, loadingCriterionSuggestions, harms, observations]);
+  const fetchCriteria = (harmId: string) => (exclude: string[]) => {
+    const harm = harms.find(h => h.id === harmId);
+    return fetchSuggestions('criteria', {
+      harm: harm?.content ?? '',
+      observations: observations.filter(o => harm?.observationIds.includes(o.id)).map(o => o.content).join('\n'),
+      exclude,
+    });
+  };
 
-  // Fetch strategy suggestions on focus
-  const handleStrategyInputFocus = useCallback(async (criterionId: string) => {
-    if (!strategySuggestions[criterionId] && !loadingStrategySuggestions[criterionId]) {
-      const crit = criteria.find(c => c.id === criterionId);
-      if (!crit) return;
-      setLoadingStrategySuggestions(prev => ({ ...prev, [criterionId]: true }));
-      try {
-        const harm = harms.find(h => h.id === crit.harmId);
-        const suggestions = await fetchSuggestions('strategies', {
-          criterion: crit.content,
-          harm: harm?.content || '',
-        });
-        setStrategySuggestions(prev => ({
-          ...prev,
-          [criterionId]: suggestions.map(content => ({
-            id: crypto.randomUUID(),
-            content,
-            type: 'confront' as const,
-            selected: false,
-          })),
-        }));
-      } catch (error) {
-        console.error('Error fetching strategy suggestions:', error);
-        setStrategySuggestions(prev => ({ ...prev, [criterionId]: [] }));
-      } finally {
-        setLoadingStrategySuggestions(prev => ({ ...prev, [criterionId]: false }));
-      }
-    }
-  }, [strategySuggestions, loadingStrategySuggestions, criteria, harms]);
+  const fetchStrategies = (criterionId: string) => (exclude: string[]) => {
+    const crit = criteria.find(c => c.id === criterionId);
+    return fetchSuggestions('strategies', {
+      criterion: crit?.content ?? '',
+      harm: harms.find(h => h.id === crit?.harmId)?.content ?? '',
+      exclude,
+    });
+  };
 
-  // Auto-load suggestions when detail panel opens
+  // Load a column's first suggestions, once there is something to base them on
+  const loadHarmSuggestions = (obsId: string) => {
+    if (observations.find(o => o.id === obsId)?.content.trim()) harmSuggestions.load(obsId, fetchHarms(obsId));
+  };
+  const loadCriterionSuggestions = (harmId: string) => {
+    criterionSuggestions.load(harmId, fetchCriteria(harmId));
+  };
+  const loadStrategySuggestions = (criterionId: string) => {
+    if (criteria.find(c => c.id === criterionId)?.content.trim()) strategySuggestions.load(criterionId, fetchStrategies(criterionId));
+  };
+
+  // When a card with no harms opens, get the first step's suggestions ready.
+  // Later columns load when their box is clicked, so opening a card stays cheap.
   useEffect(() => {
-    if (detailItem) {
-      handleHarmInputFocus(detailItem.id);
-      // Also preload criterion/strategy suggestions for existing harms/criteria
-      const obsHarms = harms.filter(h => h.observationIds.includes(detailItem.id));
-      obsHarms.forEach(harm => {
-        handleCriterionInputFocus(harm.id);
-        const harmCrit = criteria.filter(c => c.harmId === harm.id);
-        harmCrit.forEach(crit => {
-          handleStrategyInputFocus(crit.id);
-        });
-      });
+    if (detailItem && !harms.some(h => h.observationIds.includes(detailItem.id))) {
+      loadHarmSuggestions(detailItem.id);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detailItem]);
@@ -731,195 +654,85 @@ function ProjectContent() {
     setStrategies(strategies.filter(s => s.id !== strategyId));
   };
 
-  const toggleHarmSuggestion = async (obsId: string, suggestionId: string) => {
-    const suggestions = harmSuggestions[obsId];
-    const suggestion = suggestions?.find(s => s.id === suggestionId);
-    if (!suggestion) return;
-
-    if (suggestion.selected) {
-      const harmToRemove = harms.find(h => h.content === suggestion.content && h.observationIds.includes(obsId));
-      if (harmToRemove && db) {
-        try { await deleteHarm(harmToRemove.id); } catch (error) { console.error('Error deleting harm:', error); }
-      }
-      setHarms(harms.filter(h => !(h.content === suggestion.content && h.observationIds.includes(obsId))));
-      setHarmSuggestions(prev => ({
-        ...prev,
-        [obsId]: prev[obsId].map(s => s.id === suggestionId ? { ...s, selected: false } : s)
-      }));
-    } else {
-      if (db) {
-        try {
-          const id = await createHarm(projectId, [obsId], suggestion.content);
-          setHarms([...harms, { id, projectId, observationIds: [obsId], content: suggestion.content, createdAt: new Date() }]);
-        } catch (error) { console.error('Error creating harm:', error); return; }
-      } else {
-        setHarms([...harms, { id: crypto.randomUUID(), projectId, observationIds: [obsId], content: suggestion.content, createdAt: new Date() }]);
-      }
-      setHarmSuggestions(prev => ({
-        ...prev,
-        [obsId]: prev[obsId].map(s => s.id === suggestionId ? { ...s, selected: true } : s)
-      }));
-    }
+  const addSuggestedHarm = async (obsId: string, suggestionId: string) => {
+    const suggestion = harmSuggestions.lists[obsId]?.items?.find(s => s.id === suggestionId);
+    if (!suggestion || suggestion.selected) return;
+    harmSuggestions.setSelected(obsId, suggestionId, true);
+    const id = await addCustomHarmWithContent(obsId, suggestion.content);
+    if (!id) harmSuggestions.setSelected(obsId, suggestionId, false);
   };
 
   const addCustomHarm = async (obsId: string): Promise<string | null> => {
     const content = customHarmInputs[obsId]?.trim();
     if (!content) return null;
     setCustomHarmInputs(prev => ({ ...prev, [obsId]: '' }));
+    const id = await addCustomHarmWithContent(obsId, content);
+    if (!id) setCustomHarmInputs(prev => ({ ...prev, [obsId]: content }));
+    return id;
+  };
 
+  const addCriterion = async (harmId: string, content: string): Promise<string | null> => {
+    let id: string = crypto.randomUUID();
     if (db) {
       try {
-        const id = await createHarm(projectId, [obsId], content);
-        setHarms([...harms, { id, projectId, observationIds: [obsId], content, createdAt: new Date() }]);
-        return id;
-      } catch (error) {
-        console.error('Error creating harm:', error);
-        showError('Failed to save harm', error);
-        setCustomHarmInputs(prev => ({ ...prev, [obsId]: content }));
-        return null;
-      }
-    } else {
-      const id = crypto.randomUUID();
-      setHarms([...harms, { id, projectId, observationIds: [obsId], content, createdAt: new Date() }]);
-      return id;
-    }
-  };
-
-  const generateMoreHarmSuggestions = async (obsId: string) => {
-    const obs = observations.find(o => o.id === obsId);
-    if (!obs || loadingHarmSuggestions[obsId]) return;
-    setLoadingHarmSuggestions(prev => ({ ...prev, [obsId]: true }));
-    try {
-      const suggestions = await fetchSuggestions('harms', { observations: obs.content });
-      setHarmSuggestions(prev => ({
-        ...prev,
-        [obsId]: [...(prev[obsId] || []), ...suggestions.map(content => ({ id: crypto.randomUUID(), content, selected: false }))]
-      }));
-    } catch (error) { console.error('Error generating more harm suggestions:', error); }
-    finally { setLoadingHarmSuggestions(prev => ({ ...prev, [obsId]: false })); }
-  };
-
-  const toggleCriterionSuggestion = async (harmId: string, suggestionId: string) => {
-    const suggestions = criterionSuggestions[harmId];
-    const suggestion = suggestions?.find(s => s.id === suggestionId);
-    if (!suggestion) return;
-
-    if (suggestion.selected) {
-      const critToRemove = criteria.find(c => c.content === suggestion.content && c.harmId === harmId);
-      if (critToRemove && db) {
-        try { await deleteCriterion(critToRemove.id); } catch (error) { console.error('Error deleting criterion:', error); }
-      }
-      setCriteria(criteria.filter(c => !(c.content === suggestion.content && c.harmId === harmId)));
-      setCriterionSuggestions(prev => ({
-        ...prev,
-        [harmId]: prev[harmId].map(s => s.id === suggestionId ? { ...s, selected: false } : s)
-      }));
-    } else {
-      if (db) {
-        try {
-          const id = await createCriterion(projectId, harmId, suggestion.content);
-          setCriteria([...criteria, { id, projectId, harmId, content: suggestion.content }]);
-          // Auto-generate title when first criterion is added
-          maybeGenerateTitleSuggestions(harmId, suggestion.content);
-        } catch (error) { console.error('Error creating criterion:', error); return; }
-      } else {
-        setCriteria([...criteria, { id: crypto.randomUUID(), harmId, content: suggestion.content }]);
-      }
-      setCriterionSuggestions(prev => ({
-        ...prev,
-        [harmId]: prev[harmId].map(s => s.id === suggestionId ? { ...s, selected: true } : s)
-      }));
-    }
-  };
-
-  const addCustomCriterion = async (harmId: string): Promise<string | null> => {
-    const content = customCriterionInputs[harmId]?.trim();
-    if (!content) return null;
-    setCustomCriterionInputs(prev => ({ ...prev, [harmId]: '' }));
-
-    if (db) {
-      try {
-        const id = await createCriterion(projectId, harmId, content);
-        setCriteria([...criteria, { id, projectId, harmId, content }]);
-        maybeGenerateTitleSuggestions(harmId, content);
-        return id;
+        id = await createCriterion(projectId, harmId, content);
       } catch (error) {
         console.error('Error creating criterion:', error);
         showError('Failed to save criterion', error);
-        setCustomCriterionInputs(prev => ({ ...prev, [harmId]: content }));
         return null;
       }
-    } else {
-      const id = crypto.randomUUID();
-      setCriteria([...criteria, { id, harmId, content }]);
-      return id;
     }
+    setCriteria(prev => [...prev, { id, projectId, harmId, content }]);
+    // Suggest a title once the insight has its first criterion
+    if (content) maybeGenerateTitleSuggestions(harmId, content);
+    return id;
   };
 
-  const generateMoreCriterionSuggestions = async (harmId: string) => {
-    const harm = harms.find(h => h.id === harmId);
-    if (!harm || loadingCriterionSuggestions[harmId]) return;
-    setLoadingCriterionSuggestions(prev => ({ ...prev, [harmId]: true }));
-    try {
-      const obsContent = observations.filter(o => harm.observationIds.includes(o.id)).map(o => o.content).join('\n');
-      const suggestions = await fetchSuggestions('criteria', { harm: harm.content, observations: obsContent });
-      setCriterionSuggestions(prev => ({
-        ...prev,
-        [harmId]: [...(prev[harmId] || []), ...suggestions.map(content => ({ id: crypto.randomUUID(), content, selected: false }))]
-      }));
-    } catch (error) { console.error('Error generating more criterion suggestions:', error); }
-    finally { setLoadingCriterionSuggestions(prev => ({ ...prev, [harmId]: false })); }
+  const addSuggestedCriterion = async (harmId: string, suggestionId: string) => {
+    const suggestion = criterionSuggestions.lists[harmId]?.items?.find(s => s.id === suggestionId);
+    if (!suggestion || suggestion.selected) return;
+    criterionSuggestions.setSelected(harmId, suggestionId, true);
+    const id = await addCriterion(harmId, suggestion.content);
+    if (!id) criterionSuggestions.setSelected(harmId, suggestionId, false);
   };
 
-  const toggleStrategySuggestion = async (criterionId: string, suggestionId: string) => {
-    const suggestions = strategySuggestions[criterionId];
-    const suggestion = suggestions?.find(s => s.id === suggestionId);
-    if (!suggestion) return;
+  const addCustomCriterion = async (harmId: string) => {
+    const content = customCriterionInputs[harmId]?.trim();
+    if (!content) return;
+    setCustomCriterionInputs(prev => ({ ...prev, [harmId]: '' }));
+    const id = await addCriterion(harmId, content);
+    if (!id) setCustomCriterionInputs(prev => ({ ...prev, [harmId]: content }));
+  };
 
-    if (suggestion.selected) {
-      const stratToRemove = strategies.find(s => s.content === suggestion.content && s.criterionId === criterionId);
-      if (stratToRemove && db) {
-        try { await deleteStrategy(stratToRemove.id); } catch (error) { console.error('Error deleting strategy:', error); }
+  const addStrategy = async (criterionId: string, content: string, strategyType?: Strategy['strategyType']): Promise<string | null> => {
+    let id: string = crypto.randomUUID();
+    if (db) {
+      try {
+        id = await createStrategy(projectId, criterionId, content, strategyType);
+      } catch (error) {
+        console.error('Error creating strategy:', error);
+        showError('Failed to save strategy', error);
+        return null;
       }
-      setStrategies(strategies.filter(s => !(s.content === suggestion.content && s.criterionId === criterionId)));
-      setStrategySuggestions(prev => ({
-        ...prev,
-        [criterionId]: prev[criterionId].map(s => s.id === suggestionId ? { ...s, selected: false } : s)
-      }));
-    } else {
-      if (db) {
-        try {
-          const id = await createStrategy(projectId, criterionId, suggestion.content, suggestion.type);
-          setStrategies([...strategies, { id, projectId, criterionId, content: suggestion.content, strategyType: suggestion.type }]);
-        } catch (error) { console.error('Error creating strategy:', error); return; }
-      } else {
-        setStrategies([...strategies, { id: crypto.randomUUID(), criterionId, content: suggestion.content, strategyType: suggestion.type }]);
-      }
-      setStrategySuggestions(prev => ({
-        ...prev,
-        [criterionId]: prev[criterionId].map(s => s.id === suggestionId ? { ...s, selected: true } : s)
-      }));
     }
+    setStrategies(prev => [...prev, { id, projectId, criterionId, content, strategyType }]);
+    return id;
+  };
+
+  const addSuggestedStrategy = async (criterionId: string, suggestionId: string) => {
+    const suggestion = strategySuggestions.lists[criterionId]?.items?.find(s => s.id === suggestionId);
+    if (!suggestion || suggestion.selected) return;
+    strategySuggestions.setSelected(criterionId, suggestionId, true);
+    const id = await addStrategy(criterionId, suggestion.content, 'confront');
+    if (!id) strategySuggestions.setSelected(criterionId, suggestionId, false);
   };
 
   const addCustomStrategy = async (criterionId: string) => {
     const content = customStrategyInputs[criterionId]?.trim();
     if (!content) return;
-    const finalContent = content.startsWith('HMW') ? content : `HMW ${content}`;
     setCustomStrategyInputs(prev => ({ ...prev, [criterionId]: '' }));
-
-    if (db) {
-      try {
-        const id = await createStrategy(projectId, criterionId, finalContent);
-        setStrategies([...strategies, { id, projectId, criterionId, content: finalContent }]);
-      } catch (error) {
-        console.error('Error creating strategy:', error);
-        showError('Failed to save strategy', error);
-        setCustomStrategyInputs(prev => ({ ...prev, [criterionId]: content }));
-      }
-    } else {
-      setStrategies([...strategies, { id: crypto.randomUUID(), criterionId, content: finalContent }]);
-    }
+    const id = await addStrategy(criterionId, content.startsWith('HMW') ? content : `HMW ${content}`);
+    if (!id) setCustomStrategyInputs(prev => ({ ...prev, [criterionId]: content }));
   };
 
   // Add a criterion when no harm exists yet — auto-creates a placeholder harm
@@ -932,17 +745,7 @@ function ProjectContent() {
     const harmId = await addCustomHarmWithContent(obsId, '');
     if (!harmId) return;
 
-    if (db) {
-      try {
-        const id = await createCriterion(projectId, harmId, content);
-        setCriteria(prev => [...prev, { id, projectId, harmId, content }]);
-      } catch (error) {
-        console.error('Error creating criterion:', error);
-        showError('Failed to save criterion', error);
-      }
-    } else {
-      setCriteria(prev => [...prev, { id: crypto.randomUUID(), harmId, content }]);
-    }
+    await addCriterion(harmId, content);
   };
 
   // Add a strategy when no criterion exists yet — auto-creates harm + criterion
@@ -968,33 +771,11 @@ function ProjectContent() {
     if (harmCriteria.length > 0) {
       criterionId = harmCriteria[0].id;
     } else {
-      if (db) {
-        try {
-          const id = await createCriterion(projectId, harmId, '');
-          setCriteria(prev => [...prev, { id, projectId, harmId: harmId!, content: '' }]);
-          criterionId = id;
-        } catch (error) {
-          console.error('Error creating criterion:', error);
-          return;
-        }
-      } else {
-        criterionId = crypto.randomUUID();
-        setCriteria(prev => [...prev, { id: criterionId!, harmId: harmId!, content: '' }]);
-      }
+      criterionId = await addCriterion(harmId, '');
     }
     if (!criterionId) return;
 
-    if (db) {
-      try {
-        const id = await createStrategy(projectId, criterionId, finalContent);
-        setStrategies(prev => [...prev, { id, projectId, criterionId: criterionId!, content: finalContent }]);
-      } catch (error) {
-        console.error('Error creating strategy:', error);
-        showError('Failed to save strategy', error);
-      }
-    } else {
-      setStrategies(prev => [...prev, { id: crypto.randomUUID(), criterionId: criterionId!, content: finalContent }]);
-    }
+    await addStrategy(criterionId, finalContent);
   };
 
   // Helper: create a harm with specific content (used by standalone functions)
@@ -1014,21 +795,6 @@ function ProjectContent() {
       setHarms(prev => [...prev, { id, projectId, observationIds: [obsId], content, createdAt: new Date() }]);
       return id;
     }
-  };
-
-  const generateMoreStrategySuggestions = async (criterionId: string) => {
-    const crit = criteria.find(c => c.id === criterionId);
-    if (!crit || loadingStrategySuggestions[criterionId]) return;
-    setLoadingStrategySuggestions(prev => ({ ...prev, [criterionId]: true }));
-    try {
-      const harm = harms.find(h => h.id === crit.harmId);
-      const suggestions = await fetchSuggestions('strategies', { criterion: crit.content, harm: harm?.content || '' });
-      setStrategySuggestions(prev => ({
-        ...prev,
-        [criterionId]: [...(prev[criterionId] || []), ...suggestions.map(content => ({ id: crypto.randomUUID(), content, type: 'confront' as const, selected: false }))]
-      }));
-    } catch (error) { console.error('Error generating more strategy suggestions:', error); }
-    finally { setLoadingStrategySuggestions(prev => ({ ...prev, [criterionId]: false })); }
   };
 
   // ============ TITLE GENERATION ============
@@ -1066,6 +832,7 @@ function ProjectContent() {
     const topHarm = obsHarms[0];
     const topCrit = topHarm ? criteria.find(c => c.harmId === topHarm.id) : undefined;
 
+    setTitleSuggestionsFailed(prev => ({ ...prev, [obsId]: false }));
     setLoadingTitleSuggestions(prev => ({ ...prev, [obsId]: true }));
     try {
       const results = await fetchSuggestions('insightTitle', {
@@ -1076,6 +843,7 @@ function ProjectContent() {
       setTitleSuggestions(prev => ({ ...prev, [obsId]: results.map(r => r.trim()).filter(Boolean) }));
     } catch (error) {
       console.error('Error generating title suggestions:', error);
+      setTitleSuggestionsFailed(prev => ({ ...prev, [obsId]: true }));
     } finally {
       setLoadingTitleSuggestions(prev => ({ ...prev, [obsId]: false }));
     }
@@ -1169,12 +937,9 @@ function ProjectContent() {
 
   const handleSaveObservationContent = async (obsId: string, content: string) => {
     setObservations(prev => prev.map(o => o.id === obsId ? { ...o, content } : o));
-    // Invalidate cached harm suggestions so they'll re-fetch with updated content
-    setHarmSuggestions(prev => {
-      const next = { ...prev };
-      delete next[obsId];
-      return next;
-    });
+    // Suggestions based on the old wording no longer fit
+    harmSuggestions.invalidate(obsId);
+    harms.filter(h => h.observationIds.includes(obsId)).forEach(h => criterionSuggestions.invalidate(h.id));
     if (db) {
       updateObservation(obsId, { content }).catch(e => console.error('Failed to save observation:', e));
     }
@@ -1187,6 +952,8 @@ function ProjectContent() {
 
   const handleSaveHarmContent = async (harmId: string, content: string) => {
     setHarms(prev => prev.map(h => h.id === harmId ? { ...h, content } : h));
+    criterionSuggestions.invalidate(harmId);
+    criteria.filter(c => c.harmId === harmId).forEach(c => strategySuggestions.invalidate(c.id));
     if (db) {
       updateHarm(harmId, { content }).catch(e => console.error('Failed to save harm:', e));
     }
@@ -1194,6 +961,7 @@ function ProjectContent() {
 
   const handleSaveCriterionContent = async (criterionId: string, content: string) => {
     setCriteria(prev => prev.map(c => c.id === criterionId ? { ...c, content } : c));
+    strategySuggestions.invalidate(criterionId);
     if (db) {
       updateCriterion(criterionId, { content }).catch(e => console.error('Failed to save criterion:', e));
     }
@@ -1421,6 +1189,9 @@ function ProjectContent() {
               </div>
 
               {/* Title suggestions */}
+              {!detailObs.title && titleSuggestionsFailed[detailObs.id] && !titleSuggestions[detailObs.id] && !loadingTitleSuggestions[detailObs.id] && (
+                <p className="mt-2 text-xs text-muted-foreground">Couldn&apos;t suggest a title right now. You can still type your own.</p>
+              )}
               {!detailObs.title && (titleSuggestions[detailObs.id] || loadingTitleSuggestions[detailObs.id]) && (
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   {loadingTitleSuggestions[detailObs.id] ? (
@@ -1507,7 +1278,7 @@ function ProjectContent() {
                           (e.target as HTMLTextAreaElement).blur();
                         }
                       }}
-                      onFocus={() => { handleHarmInputFocus(detailObs.id); setDetailFocusedInput(`harm-${detailObs.id}`); }}
+                      onFocus={() => { loadHarmSuggestions(detailObs.id); setDetailFocusedInput(`harm-${detailObs.id}`); }}
                       onBlur={() => setTimeout(() => setDetailFocusedInput(prev => prev === `harm-${detailObs.id}` ? null : prev), 200)}
                       className="text-sm text-orange-900 field-sizing-content min-h-[2rem] resize-none bg-transparent border-0 p-0 focus-visible:ring-0 shadow-none placeholder:text-orange-300"
                     />
@@ -1521,10 +1292,9 @@ function ProjectContent() {
                 {detailFocusedInput === `harm-${detailObs.id}` && (
                   <CoachingArea>
                     <SuggestionPanel
-                      suggestions={harmSuggestions[detailObs.id]}
-                      loading={loadingHarmSuggestions[detailObs.id]}
-                      onToggle={(sid) => toggleHarmSuggestion(detailObs.id, sid)}
-                      onGenerateMore={() => generateMoreHarmSuggestions(detailObs.id)}
+                      list={harmSuggestions.lists[detailObs.id]}
+                      onAdd={(sid) => addSuggestedHarm(detailObs.id, sid)}
+                      onGenerateMore={() => harmSuggestions.more(detailObs.id, fetchHarms(detailObs.id))}
                     />
                   </CoachingArea>
                 )}
@@ -1577,7 +1347,7 @@ function ProjectContent() {
                                       (e.target as HTMLTextAreaElement).blur();
                                     }
                                   }}
-                                  onFocus={() => { handleCriterionInputFocus(harm.id); setDetailFocusedInput(`crit-${harm.id}`); }}
+                                  onFocus={() => { loadCriterionSuggestions(harm.id); setDetailFocusedInput(`crit-${harm.id}`); }}
                                   onBlur={() => setTimeout(() => setDetailFocusedInput(prev => prev === `crit-${harm.id}` ? null : prev), 200)}
                                   className="text-sm text-green-900 field-sizing-content min-h-[2rem] resize-none bg-transparent border-0 p-0 focus-visible:ring-0 shadow-none placeholder:text-green-300"
                                 />
@@ -1591,10 +1361,9 @@ function ProjectContent() {
                             {detailFocusedInput === `crit-${harm.id}` && (
                               <CoachingArea>
                                 <SuggestionPanel
-                                  suggestions={criterionSuggestions[harm.id]}
-                                  loading={loadingCriterionSuggestions[harm.id]}
-                                  onToggle={(sid) => toggleCriterionSuggestion(harm.id, sid)}
-                                  onGenerateMore={() => generateMoreCriterionSuggestions(harm.id)}
+                                  list={criterionSuggestions.lists[harm.id]}
+                                  onAdd={(sid) => addSuggestedCriterion(harm.id, sid)}
+                                  onGenerateMore={() => criterionSuggestions.more(harm.id, fetchCriteria(harm.id))}
                                 />
                               </CoachingArea>
                             )}
@@ -1707,7 +1476,7 @@ function ProjectContent() {
                                     (e.target as HTMLTextAreaElement).blur();
                                   }
                                 }}
-                                onFocus={() => { handleStrategyInputFocus(lastCriterion.id); setDetailFocusedInput(`strat-${lastCriterion.id}`); }}
+                                onFocus={() => { loadStrategySuggestions(lastCriterion.id); setDetailFocusedInput(`strat-${lastCriterion.id}`); }}
                                 onBlur={() => setTimeout(() => setDetailFocusedInput(prev => prev === `strat-${lastCriterion.id}` ? null : prev), 200)}
                                 className="text-sm text-purple-900 field-sizing-content min-h-[2rem] resize-none bg-transparent border-0 p-0 focus-visible:ring-0 shadow-none placeholder:text-purple-300"
                               />
@@ -1721,11 +1490,9 @@ function ProjectContent() {
                           {detailFocusedInput === `strat-${lastCriterion.id}` && (
                             <CoachingArea>
                               <SuggestionPanel
-                                suggestions={strategySuggestions[lastCriterion.id]}
-                                loading={loadingStrategySuggestions[lastCriterion.id]}
-                                onToggle={(sid) => toggleStrategySuggestion(lastCriterion.id, sid)}
-                                onGenerateMore={() => generateMoreStrategySuggestions(lastCriterion.id)}
-                                showType
+                                list={strategySuggestions.lists[lastCriterion.id]}
+                                onAdd={(sid) => addSuggestedStrategy(lastCriterion.id, sid)}
+                                onGenerateMore={() => strategySuggestions.more(lastCriterion.id, fetchStrategies(lastCriterion.id))}
                               />
                             </CoachingArea>
                           )}
@@ -2217,46 +1984,45 @@ function InsightTitle({ title, onSave, onFocus, className }: { title?: string; o
 }
 
 function SuggestionPanel({
-  suggestions,
-  loading,
-  onToggle,
+  list,
+  onAdd,
   onGenerateMore,
-  showType,
 }: {
-  suggestions?: Array<{ id: string; content: string; selected: boolean; type?: string }>;
-  loading?: boolean;
-  onToggle: (suggestionId: string) => void;
+  list?: SuggestionList;
+  onAdd: (suggestionId: string) => void;
   onGenerateMore: () => void;
-  showType?: boolean;
 }) {
-  const unselected = suggestions?.filter(s => !s.selected) || [];
-  const visible = unselected.slice(0, 3);
+  const visible = (list?.items ?? []).filter(s => !s.selected).slice(0, VISIBLE_SUGGESTIONS);
 
   return (
-    <div className="space-y-2">
-      {loading && (
+    // Keeps focus in the input while clicking here, so the panel stays open
+    <div className="space-y-2" onMouseDown={(e) => e.preventDefault()}>
+      {list?.loading && (
         <p className="text-xs text-muted-foreground animate-pulse">Generating...</p>
       )}
-      {visible.map((suggestion) => (
+      {!list?.loading && visible.map((suggestion) => (
         <div
           key={suggestion.id}
-          onClick={() => onToggle(suggestion.id)}
+          onClick={() => onAdd(suggestion.id)}
           className="p-2 rounded-md cursor-pointer transition-colors hover:opacity-80 text-sm"
           style={{ backgroundColor: 'rgb(255, 251, 235)' }}
         >
           {suggestion.content}
-          {showType && suggestion.type && (
-            <span className="text-xs text-muted-foreground ml-1">({suggestion.type})</span>
-          )}
         </div>
       ))}
-      {!loading && visible.length > 0 && (
+      {list?.failed && (
+        <p className="text-xs text-amber-800">Couldn&apos;t get suggestions right now. You can still write your own.</p>
+      )}
+      {!list?.loading && (list?.items || list?.failed) && (
         <button
           onClick={onGenerateMore}
           className="text-xs text-muted-foreground/60 hover:text-muted-foreground transition-colors"
         >
-          ↻ more suggestions
+          {list.failed ? '↻ try again' : '↻ more suggestions'}
         </button>
+      )}
+      {!list?.loading && !list?.items && !list?.failed && (
+        <p className="text-xs text-muted-foreground">Fill in the step before this one to get suggestions.</p>
       )}
     </div>
   );
