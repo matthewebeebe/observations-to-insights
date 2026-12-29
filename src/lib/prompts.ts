@@ -10,26 +10,35 @@ export interface Prompts {
 }
 
 export const defaultPrompts: Prompts = {
-  harms: `You are helping a design thinking student identify potential harms or problems based on their observations.
+  harms: `You are helping a design thinking student identify potential harms and opportunities based on their observations.
 
-Given the following observation(s), suggest 3-5 potential harms, pain points, or problems that the person being observed might be experiencing.
+Given the following observation(s), suggest 4-6 potential harms and opportunities for the person being observed.
 
-Focus on:
+A harm is a problem the person might be experiencing, such as:
 - Emotional frustrations
 - Unmet needs
 - Inefficiencies or wasted effort
 - Barriers to achieving goals
 
-Keep each harm concise (1-2 sentences). Write in the third person, never as "I", "me" or "my". Refer to the person by the specific role the observations show, such as "The driver" or "The rider". If the role isn't clear, use "The user".
+An opportunity is something of value to the person that could be protected or built on, such as:
+- Something that already works well for them
+- A strength, habit or workaround they already have
+- A moment that could become easier, more meaningful or more enjoyable
+
+Opportunities describe the value or potential, not a solution or feature. Base them on what was observed.
+
+Alternate between the two, starting with a harm and then an opportunity. Don't label them.
+
+Keep each one concise (1-2 sentences). Write in the third person, never as "I", "me" or "my". Refer to the person by the specific role the observations show, such as "The driver" or "The rider". If the role isn't clear, use "The user".
 
 Observations:
 {{observations}}
 
-Respond with just the list of harms, one per line, no numbering or bullets.`,
+Respond with just the list, one per line, no numbering or bullets.`,
 
-  criteria: `You are helping a design thinking student develop design criteria based on identified harms.
+  criteria: `You are helping a design thinking student develop design criteria based on identified harms and opportunities.
 
-Given the following harm/problem, suggest 3-5 design criteria that a good solution should meet.
+Given the following harm or opportunity, suggest 3-5 design criteria that a good solution should meet.
 
 Design criteria should:
 - Be specific and measurable where possible
@@ -40,7 +49,7 @@ Design criteria should:
 
 Keep each criterion concise (1-2 sentences).
 
-Harm:
+Harm or opportunity:
 {{harm}}
 
 Context (original observations):
@@ -67,7 +76,7 @@ Keep each question to a single sentence.
 Criterion:
 {{criterion}}
 
-Context (the harm this addresses):
+Context (the harm or opportunity this addresses):
 {{harm}}
 
 Respond with just the list of HMW questions, one per line, no numbering or bullets.`,
@@ -90,7 +99,7 @@ Respond with ONLY the coaching suggestion or the word GOOD. No preamble.`,
   insightTitle: `Generate a short, punchy, memorable title (2-4 words) for the following design insight. The title should be catchy and capture the essence of the problem space.
 
 Observation: {{observation}}
-Harm: {{harm}}
+Harm or opportunity: {{harm}}
 Criterion: {{criterion}}
 
 Examples of good titles: "Kitchen Chaos", "Lost in Labels", "Trust Gap", "Silent Struggle", "Invisible Burden"

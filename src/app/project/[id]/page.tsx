@@ -307,6 +307,7 @@ function ProjectContent() {
   const [pasteModalOpen, setPasteModalOpen] = useState(false);
   const [pasteText, setPasteText] = useState('');
   const [pasteLoading, setPasteLoading] = useState(false);
+  const pasteInputRef = useRef<HTMLTextAreaElement>(null);
   const [archivedDialogOpen, setArchivedDialogOpen] = useState(false);
 
   // Core data
@@ -1821,7 +1822,16 @@ function ProjectContent() {
                       <SettingsIcon />
                     </Button>
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
+                  <DropdownMenuContent
+                    align="end"
+                    onCloseAutoFocus={(e) => {
+                      // Closing the menu normally returns focus to the gear; send it to the paste box instead
+                      if (pasteInputRef.current) {
+                        e.preventDefault();
+                        pasteInputRef.current.focus();
+                      }
+                    }}
+                  >
                     <DropdownMenuItem onClick={() => setPasteModalOpen(true)}>
                       Paste Observations
                     </DropdownMenuItem>
@@ -1849,6 +1859,7 @@ function ProjectContent() {
                     Paste a list of observations, one per line. Each line becomes a new card.
                   </p>
                   <Textarea
+                    ref={pasteInputRef}
                     value={pasteText}
                     onChange={e => setPasteText(e.target.value)}
                     placeholder={"Observation one\nObservation two\nObservation three"}
