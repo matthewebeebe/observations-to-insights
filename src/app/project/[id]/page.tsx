@@ -1479,7 +1479,7 @@ function ProjectContent() {
                     color="orange"
                     onDelete={() => handleDeleteHarm(harm.id)}
                     onSave={(c) => handleSaveHarmContent(harm.id, c)}
-                    placeholder="What harm could come from this?"
+                    placeholder="What harm or opportunity do you see?"
                   />
                 ))}
 
@@ -1487,7 +1487,7 @@ function ProjectContent() {
                 <div className="space-y-1">
                   <div className="px-3 py-2 rounded-md border bg-orange-50 border-orange-100 shadow-[inset_0_0_8px_rgba(249,115,22,0.25)] transition-shadow">
                     <Textarea
-                      placeholder="What harm could come from this?"
+                      placeholder="What harm or opportunity do you see?"
                       value={customHarmInputs[detailObs.id] || ''}
                       onChange={(e) => setCustomHarmInputs(prev => ({ ...prev, [detailObs.id]: e.target.value }))}
                       onKeyDown={(e) => {
@@ -2102,7 +2102,7 @@ function SortableCard({
             <div className="px-3 py-2 rounded-md border bg-orange-50 border-orange-100 shadow-[inset_0_0_8px_rgba(249,115,22,0.25)] transition-shadow">
               <Textarea
                 autoFocus
-                placeholder="What harm could come from this?"
+                placeholder="What harm or opportunity do you see?"
                 value={customHarmInputs[obs.id] || ''}
                 onChange={(e) => setCustomHarmInputs(prev => ({ ...prev, [obs.id]: e.target.value }))}
                 onKeyDown={async (e) => {
