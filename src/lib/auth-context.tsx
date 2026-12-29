@@ -9,6 +9,7 @@ import {
   GoogleAuthProvider,
 } from 'firebase/auth';
 import { auth } from './firebase';
+import { postAsUser } from './auth-fetch';
 
 interface AuthContextType {
   user: User | null;
@@ -62,14 +63,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         console.log('Sign in successful:', result.user.email);
 
         // Notify app owner of sign-in (fire-and-forget)
-        fetch('/api/notify-signin', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            userName: result.user.displayName,
-            userEmail: result.user.email,
-          }),
-        }).catch((err) => console.error('Sign-in notification failed:', err));
+        postAsUser('/api/notify-signin', {}).catch((err) => console.error('Sign-in notification failed:', err));
       })
       .catch((error) => {
         console.error('Sign in error:', error.code, error.message);

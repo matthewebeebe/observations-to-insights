@@ -1,11 +1,24 @@
 import { Resend } from 'resend';
 import { NextRequest, NextResponse } from 'next/server';
+import { getSignedInUser } from '@/lib/require-user';
 
 const resend = new Resend(process.env.RESEND_API_KEY);
 
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 export async function POST(request: NextRequest) {
   try {
-    const { userName, userEmail } = await request.json();
+    // Name and email come from the verified sign-in, never from the request body
+    const user = await getSignedInUser(request);
+    if (user instanceof NextResponse) return user;
+    const { name: userName, email: userEmail } = user;
 
     if (!userEmail) {
       return NextResponse.json(
@@ -29,8 +42,8 @@ export async function POST(request: NextRequest) {
       subject: `Sign-in: ${userName || userEmail}`,
       html: `
         <h2>New Sign-In</h2>
-        <p><strong>Name:</strong> ${userName || 'N/A'}</p>
-        <p><strong>Email:</strong> ${userEmail}</p>
+        <p><strong>Name:</strong> ${escapeHtml(userName || 'N/A')}</p>
+        <p><strong>Email:</strong> ${escapeHtml(userEmail)}</p>
         <p><strong>Time:</strong> ${new Date().toLocaleString('en-US', { timeZone: 'America/New_York' })}</p>
       `,
     });

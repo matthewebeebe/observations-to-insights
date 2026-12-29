@@ -6,12 +6,18 @@ const googleKeys = createRemoteJWKSet(
   new URL('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com')
 );
 
-// Checks a Firebase ID token and returns the user's ID. Throws if it isn't valid.
+export interface SignedInUser {
+  id: string;
+  email?: string;
+  name?: string;
+}
+
+// Checks a Firebase ID token and returns the user it belongs to. Throws if it isn't valid.
 export async function verifyIdToken(
   token: string,
   projectId: string,
   keys: JWTVerifyGetKey = googleKeys
-): Promise<string> {
+): Promise<SignedInUser> {
   const { payload } = await jwtVerify(token, keys, {
     algorithms: ['RS256'],
     issuer: `https://securetoken.google.com/${projectId}`,
@@ -23,11 +29,21 @@ export async function verifyIdToken(
   if (!payload.sub || firebase?.sign_in_provider !== 'google.com') {
     throw new errors.JWTInvalid('Not a Google sign-in');
   }
-  return payload.sub;
+  return {
+    id: payload.sub,
+    email: typeof payload.email === 'string' ? payload.email : undefined,
+    name: typeof payload.name === 'string' ? payload.name : undefined,
+  };
 }
 
 // For API routes: returns an error response to send back, or null if the user is signed in.
 export async function requireUser(request: NextRequest): Promise<NextResponse | null> {
+  const result = await getSignedInUser(request);
+  return result instanceof NextResponse ? result : null;
+}
+
+// For API routes that need to know who the user is: returns the user, or an error response to send back.
+export async function getSignedInUser(request: NextRequest): Promise<SignedInUser | NextResponse> {
   const projectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
   if (!projectId) {
     console.error('NEXT_PUBLIC_FIREBASE_PROJECT_ID is not set');
@@ -40,8 +56,7 @@ export async function requireUser(request: NextRequest): Promise<NextResponse | 
   }
 
   try {
-    await verifyIdToken(token, projectId);
-    return null;
+    return await verifyIdToken(token, projectId);
   } catch (error) {
     if (error instanceof errors.JOSEError && !(error instanceof errors.JWKSTimeout)) {
       return NextResponse.json({ error: 'Sign in required' }, { status: 401 });
