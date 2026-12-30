@@ -754,7 +754,7 @@ function ProjectContent() {
 
   // Inline add state: tracks which card has an inline input open and what type
   // e.g. { parentId: 'obs-123', type: 'harm' } or { parentId: 'harm-456', type: 'criterion' }
-  const [inlineAdd, setInlineAdd] = useState<{ parentId: string; type: 'harm' | 'criterion' | 'strategy' } | null>(null);
+  const [inlineAdd, setInlineAdd] = useState<{ parentId: string; type: StepType } | null>(null);
 
   // Detail view: track which input is focused so we only show suggestions when relevant
   const [detailFocusedInput, setDetailFocusedInput] = useState<string | null>(null);
@@ -2136,9 +2136,11 @@ function ProjectContent() {
                       setInlineAdd={setInlineAdd}
                       openCard={openCard}
                       handleAddObservationFromBranch={handleAddObservationFromBranch}
-                      customHarmInputs={customHarmInputs}
-                      setCustomHarmInputs={setCustomHarmInputs}
-                      addCustomHarm={addCustomHarm}
+                      steps={{
+                        harm: { drafts: customHarmInputs, setDrafts: setCustomHarmInputs, add: addCustomHarm },
+                        criterion: { drafts: customCriterionInputs, setDrafts: setCustomCriterionInputs, add: addCustomCriterion },
+                        strategy: { drafts: customStrategyInputs, setDrafts: setCustomStrategyInputs, add: addCustomStrategy },
+                      }}
                     />
                   ))}
                 </div>
@@ -2154,6 +2156,26 @@ function ProjectContent() {
 // ============ SUB-COMPONENTS ============
 
 // Sortable card wrapper — uses dnd-kit's useSortable hook for drag-and-drop
+type StepType = 'harm' | 'criterion' | 'strategy';
+
+const INLINE_STEPS = {
+  harm: {
+    placeholder: 'What harm or opportunity do you see?',
+    box: 'bg-orange-50 border-orange-100 shadow-[inset_0_0_8px_rgba(249,115,22,0.25)]',
+    text: 'text-orange-900 placeholder:text-orange-300',
+  },
+  criterion: {
+    placeholder: 'The solution should...',
+    box: 'bg-green-50 border-green-100 shadow-[inset_0_0_8px_rgba(34,197,94,0.25)]',
+    text: 'text-green-900 placeholder:text-green-300',
+  },
+  strategy: {
+    placeholder: 'How might we...?',
+    box: 'bg-purple-50 border-purple-100 shadow-[inset_0_0_8px_rgba(168,85,247,0.25)]',
+    text: 'text-purple-900 placeholder:text-purple-300',
+  },
+};
+
 function SortableCard({
   obs,
   obsHarms,
@@ -2163,21 +2185,22 @@ function SortableCard({
   setInlineAdd,
   openCard,
   handleAddObservationFromBranch,
-  customHarmInputs,
-  setCustomHarmInputs,
-  addCustomHarm,
+  steps,
 }: {
   obs: Observation;
   obsHarms: Harm[];
   getCriteriaForHarm: (harmId: string) => Criterion[];
   getStrategiesForCriterion: (criterionId: string) => Strategy[];
-  inlineAdd: { parentId: string; type: 'harm' | 'criterion' | 'strategy' } | null;
-  setInlineAdd: (v: { parentId: string; type: 'harm' | 'criterion' | 'strategy' } | null) => void;
+  inlineAdd: { parentId: string; type: StepType } | null;
+  setInlineAdd: React.Dispatch<React.SetStateAction<{ parentId: string; type: StepType } | null>>;
   openCard: (id: string) => void;
   handleAddObservationFromBranch: (sourceObsId: string, content: string) => Promise<string | null>;
-  customHarmInputs: Record<string, string>;
-  setCustomHarmInputs: React.Dispatch<React.SetStateAction<Record<string, string>>>;
-  addCustomHarm: (obsId: string) => Promise<string | null>;
+  // Drafts are kept by the id of the item the new one belongs to
+  steps: Record<StepType, {
+    drafts: Record<string, string>;
+    setDrafts: React.Dispatch<React.SetStateAction<Record<string, string>>>;
+    add: (parentId: string) => Promise<unknown>;
+  }>;
 }) {
   const {
     attributes,
@@ -2196,6 +2219,21 @@ function SortableCard({
   };
 
   const openDetail = () => openCard(obs.id);
+
+  // The first step this card is still missing, and the item it belongs to
+  const nextStep = ((): { type: StepType; parentId: string } | null => {
+    const topHarm = obsHarms[0];
+    if (!topHarm?.content) return { type: 'harm', parentId: obs.id };
+    const topCrit = getCriteriaForHarm(topHarm.id)[0];
+    if (!topCrit?.content) return { type: 'criterion', parentId: topHarm.id };
+    if (getStrategiesForCriterion(topCrit.id).length === 0) return { type: 'strategy', parentId: topCrit.id };
+    return null;
+  })();
+  const adding = nextStep && inlineAdd?.parentId === obs.id && inlineAdd.type === nextStep.type ? nextStep : null;
+  const cancelAdd = () => {
+    if (adding) steps[adding.type].setDrafts(prev => ({ ...prev, [adding.parentId]: '' }));
+    setInlineAdd(null);
+  };
 
   // Clicking anywhere on the card opens it, except its own buttons and inputs,
   // or when the click ends a text selection
@@ -2289,32 +2327,36 @@ function SortableCard({
           );
         })()}
 
-        {/* Inline add input — harm */}
-        {inlineAdd && inlineAdd.parentId === obs.id && inlineAdd.type === 'harm' && (
+        {/* Type the next step right on the card */}
+        {adding && (
           <div className="space-y-1">
-            <div className="px-3 py-2 rounded-md border bg-orange-50 border-orange-100 shadow-[inset_0_0_8px_rgba(249,115,22,0.25)] transition-shadow">
+            <div className={`px-3 py-2 rounded-md border transition-shadow ${INLINE_STEPS[adding.type].box}`}>
               <Textarea
+                key={adding.type}
                 autoFocus
-                placeholder="What harm or opportunity do you see?"
-                value={customHarmInputs[obs.id] || ''}
-                onChange={(e) => setCustomHarmInputs(prev => ({ ...prev, [obs.id]: e.target.value }))}
+                placeholder={INLINE_STEPS[adding.type].placeholder}
+                value={steps[adding.type].drafts[adding.parentId] || ''}
+                onChange={(e) => {
+                  const { value } = e.target;
+                  steps[adding.type].setDrafts(prev => ({ ...prev, [adding.parentId]: value }));
+                }}
                 onKeyDown={async (e) => {
                   if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();
-                    await addCustomHarm(obs.id);
-                    setInlineAdd(null);
+                    await steps[adding.type].add(adding.parentId);
+                    // Another card's box may have been opened while this was saving
+                    setInlineAdd(prev => prev?.parentId === obs.id ? null : prev);
                   } else if (e.key === 'Escape') {
-                    setCustomHarmInputs(prev => ({ ...prev, [obs.id]: '' }));
-                    setInlineAdd(null);
+                    cancelAdd();
                   }
                 }}
                 onBlur={(e) => {
                   // Clicking away adds what was typed. Switching windows keeps the draft
                   if (document.activeElement === e.currentTarget) return;
-                  addCustomHarm(obs.id);
+                  steps[adding.type].add(adding.parentId);
                   setInlineAdd(null);
                 }}
-                className="text-sm text-orange-900 field-sizing-content min-h-[2rem] resize-none bg-transparent border-0 p-0 focus-visible:ring-0 shadow-none placeholder:text-orange-300"
+                className={`text-sm field-sizing-content min-h-[2rem] resize-none bg-transparent border-0 p-0 focus-visible:ring-0 shadow-none ${INLINE_STEPS[adding.type].text}`}
               />
             </div>
             <p className="text-xs text-muted-foreground">Enter to add · Esc to cancel</p>
@@ -2322,51 +2364,29 @@ function SortableCard({
         )}
 
         {/* Context-aware next-step button + duplicate */}
-        {(() => {
-          const nextStep = (() => {
-            if (!obsHarms[0]?.content) return { type: 'harm' as const, label: 'add harm' };
-            const topHarm = obsHarms[0];
-            const harmCriteria = getCriteriaForHarm(topHarm.id);
-            if (!harmCriteria[0]?.content) return { type: 'criterion' as const, label: 'add criterion' };
-            const topCrit = harmCriteria[0];
-            const critStrategies = getStrategiesForCriterion(topCrit.id);
-            if (critStrategies.length === 0) return { type: 'strategy' as const, label: 'add strategy' };
-            return null;
-          })();
-
-          return (
-            <div className="flex gap-2">
-              {nextStep && (
-                <button
-                  onClick={() => {
-                    if (nextStep.type === 'harm') {
-                      const isActive = inlineAdd?.parentId === obs.id && inlineAdd?.type === 'harm';
-                      setInlineAdd(isActive ? null : { parentId: obs.id, type: 'harm' });
-                    } else {
-                      openCard(obs.id);
-                    }
-                  }}
-                  className="flex-1 flex items-center justify-center gap-1 py-2 rounded-md border border-dashed border-border text-muted-foreground hover:text-foreground hover:border-foreground/20 transition-colors text-xs"
-                >
-                  {inlineAdd?.parentId === obs.id && inlineAdd?.type === 'harm' && nextStep.type === 'harm'
-                    ? <span>cancel</span>
-                    : <><PlusIcon /> <span>{nextStep.label}</span></>}
-                </button>
-              )}
-              {/* Duplicate card */}
-              <button
-                onClick={async () => {
-                  const id = await handleAddObservationFromBranch(obs.id, obs.content);
-                  if (id) setInlineAdd({ parentId: id, type: 'harm' });
-                }}
-                className="flex items-center justify-center gap-1 py-2 px-3 rounded-md border border-dashed border-border text-muted-foreground hover:text-foreground hover:border-foreground/20 transition-colors text-xs"
-                title="Duplicate card"
-              >
-                <DuplicateIcon />
-              </button>
-            </div>
-          );
-        })()}
+        <div className="flex gap-2">
+          {nextStep && (
+            <button
+              // Keeps the box from losing focus first, which would add the text instead of cancelling
+              onMouseDown={(e) => { if (adding) e.preventDefault(); }}
+              onClick={() => adding ? cancelAdd() : setInlineAdd({ parentId: obs.id, type: nextStep.type })}
+              className="flex-1 flex items-center justify-center gap-1 py-2 rounded-md border border-dashed border-border text-muted-foreground hover:text-foreground hover:border-foreground/20 transition-colors text-xs"
+            >
+              {adding ? <span>cancel</span> : <><PlusIcon /> <span>add {nextStep.type}</span></>}
+            </button>
+          )}
+          {/* Duplicate card */}
+          <button
+            onClick={async () => {
+              const id = await handleAddObservationFromBranch(obs.id, obs.content);
+              if (id) setInlineAdd({ parentId: id, type: 'harm' });
+            }}
+            className="flex items-center justify-center gap-1 py-2 px-3 rounded-md border border-dashed border-border text-muted-foreground hover:text-foreground hover:border-foreground/20 transition-colors text-xs"
+            title="Duplicate card"
+          >
+            <DuplicateIcon />
+          </button>
+        </div>
       </CardContent>
     </Card>
   );
