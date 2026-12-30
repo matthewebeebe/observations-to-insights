@@ -16,6 +16,7 @@ import {
   updateProject,
   getObservations,
   createObservation,
+  newObservationId,
   updateObservation,
   updateObservationOrder,
   deleteObservation,
@@ -342,18 +343,23 @@ function ProjectContext({ context, onSave }: { context: string; onSave: (context
 
 // The empty box at the end of each column. Enter adds what was typed, and so does clicking
 // away, so that nothing is left behind unsaved. Escape clears it.
-function AddBox({ color, placeholder, value, onChange, onSubmit, focusKey, onFocus, onLeave }: {
-  color: 'orange' | 'green' | 'purple';
+function AddBox({ color, placeholder, value, onChange, onSubmit, focusKey, onFocus, onLeave, onPaste, leaveDelay = 0 }: {
+  color: 'blue' | 'orange' | 'green' | 'purple';
   placeholder: string;
   value: string;
   onChange: (value: string) => void;
   onSubmit: () => void;
   focusKey: string;
-  onFocus: () => void;
-  onLeave: (focusKey: string) => void;
+  onFocus?: () => void;
+  onLeave?: (focusKey: string) => void;
+  onPaste?: (e: React.ClipboardEvent<HTMLTextAreaElement>) => void;
+  // Waits this long (ms) before adding when someone clicks away, for boxes whose new items move the page
+  leaveDelay?: number;
 }) {
   const cancelled = useRef(false);
+  const leaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const colors = {
+    blue: { box: 'bg-blue-50 border-blue-100 shadow-[inset_0_0_8px_rgba(59,130,246,0.25)]', text: 'text-blue-900 placeholder:text-blue-300' },
     orange: { box: 'bg-orange-50 border-orange-100 shadow-[inset_0_0_8px_rgba(249,115,22,0.25)]', text: 'text-orange-900 placeholder:text-orange-300' },
     green: { box: 'bg-green-50 border-green-100 shadow-[inset_0_0_8px_rgba(34,197,94,0.25)]', text: 'text-green-900 placeholder:text-green-300' },
     purple: { box: 'bg-purple-50 border-purple-100 shadow-[inset_0_0_8px_rgba(168,85,247,0.25)]', text: 'text-purple-900 placeholder:text-purple-300' },
@@ -377,12 +383,16 @@ function AddBox({ color, placeholder, value, onChange, onSubmit, focusKey, onFoc
               e.currentTarget.blur();
             }
           }}
-          onFocus={() => { cancelled.current = false; onFocus(); }}
+          onPaste={onPaste}
+          onFocus={() => { cancelled.current = false; clearTimeout(leaveTimer.current); onFocus?.(); }}
           onBlur={(e) => {
             // Switching to another window also blurs the box, but it stays the active element: keep the draft
             if (document.activeElement === e.currentTarget) return;
-            if (!cancelled.current && value.trim()) onSubmit();
-            onLeave(focusKey);
+            if (!cancelled.current && value.trim()) {
+              if (leaveDelay) leaveTimer.current = setTimeout(onSubmit, leaveDelay);
+              else onSubmit();
+            }
+            onLeave?.(focusKey);
           }}
           className={`text-sm field-sizing-content min-h-[2rem] resize-none bg-transparent border-0 p-0 focus-visible:ring-0 shadow-none ${colors.text}`}
         />
@@ -391,6 +401,67 @@ function AddBox({ color, placeholder, value, onChange, onSubmit, focusKey, onFoc
         <p className="text-xs text-muted-foreground">Enter to add</p>
       )}
     </div>
+  );
+}
+
+// The first card on the board. Each line typed or pasted here becomes a card of its own;
+// the icon opens a card in the full view instead, with anything typed so far.
+function NewInsightCard({ onAdd, onOpen }: {
+  onAdd: (lines: string[]) => Promise<string[]>; // resolves to the lines that couldn't be saved
+  onOpen: (content: string) => Promise<boolean>; // resolves to false if the card couldn't be made
+}) {
+  const [draft, setDraft] = useState('');
+  const cardRef = useRef<HTMLDivElement>(null);
+
+  const add = async (text: string) => {
+    const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
+    if (lines.length === 0) return;
+    setDraft('');
+    const failed = await onAdd(lines);
+    // Put back what didn't save, along with anything typed since
+    if (failed.length > 0) setDraft(prev => [...failed, prev].filter(Boolean).join('\n'));
+  };
+
+  return (
+    <Card
+      ref={cardRef}
+      className="border-dashed cursor-text hover:border-foreground/30 transition-colors"
+      // Keeps the cursor in the box when the rest of the card is clicked
+      onMouseDown={(e) => { if (!(e.target as HTMLElement).closest('textarea')) e.preventDefault(); }}
+      onClick={(e) => { if (!(e.target as HTMLElement).closest('button')) cardRef.current?.querySelector('textarea')?.focus(); }}
+    >
+      <CardContent className="pt-4 pb-4 space-y-3">
+        <div className="flex items-center justify-between text-muted-foreground">
+          <div className="flex items-center gap-2">
+            <PlusIcon />
+            <span className="text-sm font-medium">New Insight</span>
+          </div>
+          <button
+            onClick={async () => { if (await onOpen(draft.trim())) setDraft(''); }}
+            className="hover:text-foreground transition-colors shrink-0 p-1"
+            title="Open a new card"
+            aria-label="Open a new card"
+          >
+            <ExpandIcon />
+          </button>
+        </div>
+        <AddBox
+          color="blue"
+          placeholder="What did you see or hear?"
+          value={draft}
+          onChange={setDraft}
+          onSubmit={() => add(draft)}
+          focusKey="new-insight"
+          leaveDelay={250}
+          onPaste={(e) => {
+            const text = e.clipboardData.getData('text');
+            if (draft.trim() || !text.trim().includes('\n')) return;
+            e.preventDefault();
+            add(text);
+          }}
+        />
+      </CardContent>
+    </Card>
   );
 }
 
@@ -806,8 +877,32 @@ function ProjectContent() {
 
   // ============ CRUD OPERATIONS ============
 
-  const handleCreateAndOpenDetail = async () => {
-    const content = '';
+  // Adds observations to the front of the board, in the order given, without opening them.
+  // They show right away; any that can't be saved are taken off again and returned.
+  const handleAddObservations = async (lines: string[]): Promise<string[]> => {
+    const first = Math.min(-Date.now(), ...observations.map(o => orderOf(o) - 1));
+    const added = lines.map((content, i): Observation => ({
+      id: db ? newObservationId() : crypto.randomUUID(),
+      projectId,
+      content,
+      order: first - (lines.length - 1 - i),
+      createdAt: new Date(),
+    }));
+    setObservations(prev => [...added, ...prev]);
+    if (!db) return [];
+
+    const results = await Promise.allSettled(added.map(o => createObservation(projectId, o.content, undefined, o.order, o.id)));
+    const failed = added.filter((_, i) => results[i].status === 'rejected');
+    if (failed.length > 0) {
+      const error = results.find((r): r is PromiseRejectedResult => r.status === 'rejected')?.reason;
+      console.error('Error adding observations:', error);
+      showError(failed.length > 1 ? 'Failed to add some observations' : 'Failed to add observation', error);
+      setObservations(prev => prev.filter(o => !failed.some(f => f.id === o.id)));
+    }
+    return failed.map(o => o.content);
+  };
+
+  const handleCreateAndOpenDetail = async (content = ''): Promise<boolean> => {
     const order = -Date.now(); // negative order so it sorts to the front
 
     if (db) {
@@ -826,6 +921,7 @@ function ProjectContent() {
       } catch (error) {
         console.error('Error creating observation:', error);
         showError('Failed to create observation', error);
+        return false;
       }
     } else {
       const id = crypto.randomUUID();
@@ -840,6 +936,7 @@ function ProjectContent() {
       setNewlyCreatedObsId(id);
       openCard(id);
     }
+    return true;
   };
 
   // The first criterion and strategy boxes are replaced once the step before them is saved.
@@ -2025,17 +2122,7 @@ function ProjectContent() {
               <SortableContext items={boardObservations.map(o => o.id)} strategy={rectSortingStrategy}>
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 items-start">
                   {/* New Insight Card — pinned to upper-left, NOT sortable */}
-                  <Card
-                    className="border-dashed cursor-pointer hover:border-foreground/30 transition-colors"
-                    onClick={handleCreateAndOpenDetail}
-                  >
-                    <CardContent className="pt-4 pb-4 flex items-center justify-center min-h-[120px]">
-                      <div className="flex items-center gap-2 text-muted-foreground">
-                        <PlusIcon />
-                        <span className="text-sm font-medium">New Insight</span>
-                      </div>
-                    </CardContent>
-                  </Card>
+                  <NewInsightCard onAdd={handleAddObservations} onOpen={handleCreateAndOpenDetail} />
 
                   {/* Existing insight cards — skip empty observations */}
                   {boardObservations.map((obs) => (

@@ -4,6 +4,7 @@ import {
   getDocs,
   getDoc,
   addDoc,
+  setDoc,
   updateDoc,
   deleteDoc,
   query,
@@ -133,7 +134,13 @@ export async function getObservations(projectId: string): Promise<Observation[]>
   });
 }
 
-export async function createObservation(projectId: string, content: string, title?: string, order?: number): Promise<string> {
+// An id to use before the observation is saved, so its card can show right away
+export function newObservationId(): string {
+  if (!db) throw new Error('Firestore not initialized');
+  return doc(collection(db, 'observations')).id;
+}
+
+export async function createObservation(projectId: string, content: string, title?: string, order?: number, id?: string): Promise<string> {
   if (!db) throw new Error('Firestore not initialized');
 
   const data: Record<string, unknown> = {
@@ -147,7 +154,8 @@ export async function createObservation(projectId: string, content: string, titl
     data.title = title;
   }
 
-  const docRef = await addDoc(collection(db, 'observations'), data);
+  const docRef = id ? doc(db, 'observations', id) : doc(collection(db, 'observations'));
+  await setDoc(docRef, data);
 
   // Update project timestamp (non-blocking — don't fail the observation if this errors)
   updateProject(projectId, {}).catch(e => console.error('Failed to update project timestamp:', e));
