@@ -39,9 +39,11 @@ export function parseNotes(lines: string[], items: FeedbackItem[]): FeedbackNote
     if (!match && notes.length > 0) notes[notes.length - 1].text += ` ${text}`;
     else notes.push(about ? { about, text } : { text });
   }
-  // There is always a note on the whole column, even if the answer left it out
-  if (notes.length > 0 && notes.every(note => note.about)) {
-    notes.unshift({ text: 'You have a good start here. See the ideas under the boxes above.' });
-  }
+  // Ideas for specific items come first. The note on the whole column would only sit below
+  // the empty box and look like it was about that, so it waits until no item has an idea.
+  const specific = notes.filter(note => note.about);
+  if (specific.length > 0) return specific;
+  // With a single item, a note on the column is a note on that item
+  if (items.length === 1) return notes.map(note => ({ about: items[0].id, text: note.text }));
   return notes;
 }

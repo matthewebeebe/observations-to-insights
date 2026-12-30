@@ -456,20 +456,20 @@ function FeedbackPanel({ notes, loading, failed, onHide, onRefresh }: {
   onHide: () => void;
   onRefresh?: () => void;
 }) {
+  const links = (
+    <div className="flex gap-3">
+      {loading && <p className="text-xs text-muted-foreground animate-pulse">Thinking...</p>}
+      <button onClick={onHide} className={quietLink}>{notes.length > 0 || loading || failed ? 'Hide' : 'Hide feedback'}</button>
+      {!loading && onRefresh && <button onClick={onRefresh} className={quietLink}>↻ {failed ? 'try again' : 'new feedback'}</button>}
+    </div>
+  );
+  // Nothing to say here: it's still loading, or all the notes are under the boxes above
+  if (loading || (!failed && notes.length === 0)) return links;
   return (
     <CoachingArea>
       <div className="space-y-2 text-xs text-amber-800">
-        {loading ? (
-          <p className="text-muted-foreground animate-pulse">Thinking...</p>
-        ) : failed ? (
-          <p>Couldn&apos;t get feedback right now.</p>
-        ) : notes.map((note, i) => (
-          <p key={i}>{note.text}</p>
-        ))}
-        <div className="flex gap-3">
-          <button onClick={onHide} className={quietLink}>Hide</button>
-          {!loading && onRefresh && <button onClick={onRefresh} className={quietLink}>↻ {failed ? 'try again' : 'new feedback'}</button>}
-        </div>
+        {failed ? <p>Couldn&apos;t get feedback right now.</p> : notes.map((note, i) => <p key={i}>{note.text}</p>)}
+        {links}
       </div>
     </CoachingArea>
   );
@@ -493,7 +493,7 @@ function WithNote({ id, children }: { id: string; children: React.ReactNode }) {
 }
 
 // Wraps a column to offer feedback on everything in it, on request. Notes on one item show
-// under its box, and the note on the whole column at the bottom. It stays up while the items are being
+// under its box, and a note on several items together at the bottom. It stays up while the items are being
 // reworked, so that no note is lost halfway, and offers a fresh look once something changed.
 function ColumnFeedback({ type, observation, items, children }: {
   type: 'harmFeedback' | 'criterionFeedback' | 'strategyFeedback';
