@@ -298,9 +298,9 @@ function ProjectContext({ context, onSave }: { context: string; onSave: (context
     <>
       <button
         onClick={() => setDraft(context)}
-        className="mt-1 block max-w-[min(36rem,100%)] truncate text-left text-sm text-muted-foreground hover:text-foreground transition-colors"
+        className="mt-1 block max-w-[min(44rem,100%)] text-left text-sm text-muted-foreground hover:text-foreground transition-colors"
       >
-        {context || '+ Add project context'}
+        <span className="line-clamp-2 [overflow-wrap:anywhere]">{context || '+ Add project context'}</span>
       </button>
       {draft !== null && (
         // Clicking outside only closes it when nothing would be lost

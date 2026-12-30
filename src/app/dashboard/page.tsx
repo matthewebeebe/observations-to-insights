@@ -224,6 +224,7 @@ function DashboardContent() {
                           <CardTitle className="text-lg">{project.name}</CardTitle>
                           <CardDescription>
                             {project.archived && <span className="text-orange-500">Archived</span>}
+                            {project.context && <p className="line-clamp-3 [overflow-wrap:anywhere]">{project.context}</p>}
                           </CardDescription>
                         </CardHeader>
                         <CardContent>
