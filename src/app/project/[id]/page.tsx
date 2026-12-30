@@ -2156,6 +2156,51 @@ function ProjectContent() {
 // ============ SUB-COMPONENTS ============
 
 // Sortable card wrapper — uses dnd-kit's useSortable hook for drag-and-drop
+// Feedback on the newest box of a board card, on request. Unlike in the full view, it's always
+// about one item, so the note and its links share one box.
+function CardFeedback({ type, observation, item }: {
+  type: 'observationCoaching' | 'harmFeedback' | 'criterionFeedback' | 'strategyFeedback';
+  observation: string;
+  item: FeedbackItem;
+}) {
+  const [feedback, setFeedback] = useState<{ basis: string; loading: boolean; failed: boolean; notes: FeedbackNote[] } | null>(null);
+  const [open, setOpen] = useState(false);
+  const described = describeItems([item]);
+  const basis = `${observation}\n${described}`;
+  const outdated = feedback?.basis !== basis;
+
+  const load = async () => {
+    setOpen(true);
+    setFeedback({ basis, loading: true, failed: false, notes: [] });
+    // Ignores the answer if newer feedback was asked for in the meantime
+    const finish = (notes: FeedbackNote[]) =>
+      setFeedback(prev => (prev?.basis === basis ? { basis, loading: false, failed: notes.length === 0, notes } : prev));
+    try {
+      if (type === 'observationCoaching') {
+        finish([{ text: parseCoaching(await fetchSuggestions(type, { observation: observation.trim() })).text }]);
+      } else {
+        finish(parseNotes(await fetchSuggestions(type, { observation: type === 'harmFeedback' ? observation : undefined, items: described }), [item]));
+      }
+    } catch (error) {
+      console.error('Error fetching feedback:', error);
+      finish([]);
+    }
+  };
+
+  if (!open || !feedback) {
+    return <FeedbackLink onClick={() => (feedback && !outdated && !feedback.failed ? setOpen(true) : load())} />;
+  }
+  return (
+    <FeedbackPanel
+      notes={feedback.notes}
+      loading={feedback.loading}
+      failed={feedback.failed}
+      onHide={() => setOpen(false)}
+      onRefresh={outdated || feedback.failed ? load : undefined}
+    />
+  );
+}
+
 type StepType = 'harm' | 'criterion' | 'strategy';
 
 const INLINE_STEPS = {
@@ -2229,6 +2274,19 @@ function SortableCard({
     if (getStrategiesForCriterion(topCrit.id).length === 0) return { type: 'strategy', parentId: topCrit.id };
     return null;
   })();
+
+  // The furthest box on the card that has something in it, which is the one feedback is about
+  const newest = (() => {
+    const harm = obsHarms[0];
+    const criterion = harm && getCriteriaForHarm(harm.id)[0];
+    const strategy = criterion && getStrategiesForCriterion(criterion.id)[0];
+    if (strategy?.content.trim()) return { type: 'strategyFeedback' as const, item: { id: strategy.id, text: strategy.content, harm: harm.content, criterion: criterion.content } };
+    if (criterion?.content.trim()) return { type: 'criterionFeedback' as const, item: { id: criterion.id, text: criterion.content, harm: harm.content } };
+    if (harm?.content.trim()) return { type: 'harmFeedback' as const, item: { id: harm.id, text: harm.content } };
+    if (obs.content.trim()) return { type: 'observationCoaching' as const, item: { id: obs.id, text: obs.content } };
+    return null;
+  })();
+
   const adding = nextStep && inlineAdd?.parentId === obs.id && inlineAdd.type === nextStep.type ? nextStep : null;
   const cancelAdd = () => {
     if (adding) steps[adding.type].setDrafts(prev => ({ ...prev, [adding.parentId]: '' }));
@@ -2326,6 +2384,8 @@ function SortableCard({
             </>
           );
         })()}
+
+        {newest && <CardFeedback key={newest.item.id} type={newest.type} observation={obs.content} item={newest.item} />}
 
         {/* Type the next step right on the card */}
         {adding && (
