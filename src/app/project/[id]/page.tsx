@@ -2136,6 +2136,7 @@ function ProjectContent() {
                       setInlineAdd={setInlineAdd}
                       openCard={openCard}
                       handleAddObservationFromBranch={handleAddObservationFromBranch}
+                      onSaveTitle={handleSaveObservationTitle}
                       steps={{
                         harm: { drafts: customHarmInputs, setDrafts: setCustomHarmInputs, add: addCustomHarm },
                         criterion: { drafts: customCriterionInputs, setDrafts: setCustomCriterionInputs, add: addCustomCriterion },
@@ -2230,6 +2231,7 @@ function SortableCard({
   setInlineAdd,
   openCard,
   handleAddObservationFromBranch,
+  onSaveTitle,
   steps,
 }: {
   obs: Observation;
@@ -2240,6 +2242,7 @@ function SortableCard({
   setInlineAdd: React.Dispatch<React.SetStateAction<{ parentId: string; type: StepType } | null>>;
   openCard: (id: string) => void;
   handleAddObservationFromBranch: (sourceObsId: string, content: string) => Promise<string | null>;
+  onSaveTitle: (obsId: string, title: string) => void;
   // Drafts are kept by the id of the item the new one belongs to
   steps: Record<StepType, {
     drafts: Record<string, string>;
@@ -2326,9 +2329,7 @@ function SortableCard({
                 <circle cx="9" cy="18" r="1.5" /><circle cx="15" cy="18" r="1.5" />
               </svg>
             </button>
-            <span className={`text-sm font-medium truncate ${obs.title ? 'text-foreground' : 'text-muted-foreground'}`}>
-              {obs.title || '[no title]'}
-            </span>
+            <InsightTitle title={obs.title} onSave={(title) => onSaveTitle(obs.id, title)} />
           </div>
           <button
             onClick={openDetail}
